@@ -52,6 +52,7 @@ jobs:
       # ------------------------------------------------------------------ L1
       - name: L1 Deno Unit Tests
         id: l1
+        continue-on-error: true
         run: |
           cd supabase/functions
           # deno test exits non-zero on failure; piping through tee would eat
@@ -62,6 +63,7 @@ jobs:
       # ------------------------------------------------------------------ L2
       - name: L2 SQL Merge-Safety Harness
         id: l2
+        continue-on-error: true
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
@@ -72,6 +74,7 @@ jobs:
       # ------------------------------------------------------------------ L3
       - name: L3 Playwright API E2E
         id: l3
+        continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -84,6 +87,7 @@ jobs:
       # ----------------------------------------------------------------- AI
       - name: AI Adversarial Probe (Groq -> z.ai fallback)
         id: ai
+        continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -95,6 +99,7 @@ jobs:
 
       - name: AI Cover Audit (vision-verified art)
         id: coveraudit
+        continue-on-error: true
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -104,6 +109,7 @@ jobs:
 
       - name: AI Backend Review of Latest Changes
         id: aireview
+        continue-on-error: true
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
@@ -134,3 +140,29 @@ jobs:
             echo "| AI cover audit | ${{ steps.coveraudit.outcome }} |"
             echo "| AI backend review | ${{ steps.aireview.outcome }} |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Every layer above is continue-on-error so one broken dependency (for
+      # example an expired SUPABASE_ACCESS_TOKEN on L2) no longer hides the
+      # result of L3 and the AI layers. This step is what makes the run red
+      # when any layer did not succeed, after all of them have reported.
+      - name: Enforce layer results
+        if: always()
+        run: |
+          set -euo pipefail
+          failed=0
+          fail_layer() {
+            echo "::error::$1 layer finished with '$2'"
+            failed=1
+          }
+          for entry in \
+            "L1 Deno unit:${{ steps.l1.outcome }}" \
+            "L2 SQL merge-safety:${{ steps.l2.outcome }}" \
+            "L3 Playwright API e2e:${{ steps.l3.outcome }}" \
+            "AI adversarial probe:${{ steps.ai.outcome }}" \
+            "AI cover audit:${{ steps.coveraudit.outcome }}" \
+            "AI backend review:${{ steps.aireview.outcome }}"; do
+            name="${entry%%:*}"
+            outcome="${entry#*:}"
+            [ "$outcome" = "success" ] || fail_layer "$name" "$outcome"
+          done
+          exit "$failed"
