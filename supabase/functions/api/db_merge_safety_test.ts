@@ -45,7 +45,18 @@ async function execSql(query: string): Promise<string> {
     },
   );
   const text = await res.text();
-  if (!res.ok) throw new Error(`SQL ${res.status}: ${text.slice(0, 500)}`);
+  if (!res.ok) {
+    if (res.status === 401) {
+      throw new Error(
+        `SQL 401: Supabase rejected SUPABASE_ACCESS_TOKEN (${
+          text.slice(0, 200)
+        }). ` +
+          "The token is invalid or expired — rotate the repo secret with: " +
+          "gh secret set SUPABASE_ACCESS_TOKEN --repo Audiobookphile/audiobookphile-backend",
+      );
+    }
+    throw new Error(`SQL ${res.status}: ${text.slice(0, 500)}`);
+  }
   return text;
 }
 
