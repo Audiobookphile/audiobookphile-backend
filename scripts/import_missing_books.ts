@@ -33,6 +33,7 @@ import {
 import { parseBuffer } from "music-metadata";
 import { normalizeTitleForMatch } from "../supabase/functions/_shared/titleMatch.ts";
 import {
+  isCopyLikeFolderName,
   isDiscLikeFolderName,
   matchFolder,
 } from "../supabase/functions/_shared/bookFolderMatcher.ts";
@@ -61,6 +62,10 @@ const db = createClient(URL_BASE, SVC, { auth: { persistSession: false } });
 const args = Deno.args;
 const APPLY = args.includes("--apply");
 const AUTO_MATCH = args.includes("--auto-match");
+const ALLOW_TRACK_COUNT_MISMATCH = args.includes(
+  "--allow-track-count-mismatch",
+);
+const INCLUDE_HEALTHY = args.includes("--include-healthy");
 
 const itemIdIdx = args.indexOf("--item-id") !== -1
   ? args.indexOf("--item-id")
@@ -455,7 +460,7 @@ async function collectTargets(): Promise<ImportTarget[]> {
   if (AUTO_MATCH) {
     console.log(`Scanning "${SOURCE_ROOT}" for book folders...`);
     const { data: allItems } = await db.from("library_items").select(
-      "id, title, path",
+      "id, title, path, audio_files",
     );
     const items = allItems || [];
     const folders = await discoverBookDirs(SOURCE_ROOT);
@@ -486,18 +491,55 @@ async function collectTargets(): Promise<ImportTarget[]> {
       }
     }
     for (const [itemId, list] of matchesByItem) {
+      let chosen = list;
       if (list.length > 1) {
-        console.log(
-          `  [auto-match] AMBIGUOUS item ${itemId} matched by ${list.length} folders (${
-            list.map((f) => f.name).join(" | ")
-          }) — skipped`,
-        );
-        continue;
+        const unique = list.filter((f) => !isCopyLikeFolderName(f.name));
+        if (unique.length === 1) {
+          console.log(
+            `  [auto-match] ${list.length} folders match item ${itemId}; using "${
+              unique[0].name
+            }" (others are copy-suffixed)`,
+          );
+          chosen = unique;
+        } else {
+          console.log(
+            `  [auto-match] AMBIGUOUS item ${itemId} matched by ${list.length} folders (${
+              list.map((f) => f.name).join(" | ")
+            }) — skipped`,
+          );
+          continue;
+        }
       }
       const item = items.find((it) => it.id === itemId);
       if (!item) continue;
+      const files = Array.isArray(item.audio_files) ? item.audio_files : [];
+      const firstPath = files.length > 0
+        ? String(files[0]?.metadata?.path ?? "")
+        : "";
+      const isHealthy = firstPath.startsWith("b2-") ||
+        firstPath.startsWith("supabase://");
+      if (isHealthy && !INCLUDE_HEALTHY) {
+        console.log(
+          `  [auto-match] SKIP "${item.title}" — already has uploaded audio (${
+            firstPath.slice(0, 20)
+          }...); pass --include-healthy to re-import`,
+        );
+        continue;
+      }
+      const local = await walkAudio(chosen[0].dir);
+      if (
+        files.length > 0 && local.length !== files.length &&
+        !ALLOW_TRACK_COUNT_MISMATCH
+      ) {
+        console.log(
+          `  [auto-match] TRACK COUNT MISMATCH "${item.title}" — db=${files.length} local=${local.length} folder="${
+            chosen[0].name
+          }" — skipped (pass --allow-track-count-mismatch to override)`,
+        );
+        continue;
+      }
       targets.push({
-        dirPath: list[0].dir,
+        dirPath: chosen[0].dir,
         itemId: item.id,
         bookTitle: item.title,
       });
