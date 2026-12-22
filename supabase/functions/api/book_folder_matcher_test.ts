@@ -3,6 +3,7 @@ import {
   assertEquals,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
+  isCopyLikeFolderName,
   isDiscLikeFolderName,
   matchFolder,
   scoreTitleAgainstFolder,
@@ -90,4 +91,11 @@ Deno.test("disc subfolders are recognised and books are not", () => {
   assert(isDiscLikeFolderName("01"));
   assert(!isDiscLikeFolderName("Isaac Asimov"));
   assert(!isDiscLikeFolderName("Book 1 - Foundation"));
+});
+
+Deno.test("duplicate copy suffixes are recognised", () => {
+  assert(isCopyLikeFolderName("Джойс Джеймс – Улисс [Лебедева Валерия] (1)"));
+  assert(isCopyLikeFolderName("Book (2)"));
+  assert(!isCopyLikeFolderName("1984"));
+  assert(!isCopyLikeFolderName("Ulysses Disc 01"));
 });

@@ -136,3 +136,8 @@ export function isDiscLikeFolderName(name: string): boolean {
   return /^(?:cd|disc|disk|dvd|part|pt|vol|volume|book|chapter|section|side)[\s._-]*\d+$/i
     .test(n);
 }
+
+/** Duplicate folder suffix like "Book (1)" from a file-manager copy. */
+export function isCopyLikeFolderName(name: string): boolean {
+  return /\(\d+\)\s*$/.test(name.trim());
+}
