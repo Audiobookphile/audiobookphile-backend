@@ -692,9 +692,10 @@ export class PlaybackService {
     }
 
     const { data: progressRecord } = await progressQuery.maybeSingle();
-    const currentTime = progressRecord
+    let currentTime = progressRecord
       ? Number(progressRecord.current_time_pos) || 0
       : 0;
+    const storedProgressDuration = Number(progressRecord?.duration) || 0;
 
     // Get Authors
     const bookAuthors = (item?.book_authors as Record<string, unknown>[]) || [];
@@ -724,6 +725,42 @@ export class PlaybackService {
     const totalDuration = currentOffset > 0
       ? currentOffset
       : (Number((item as any).duration) || 0);
+
+    // Self-heal a saved duration that is wildly inconsistent with the item's
+    // real runtime. The Sapiens incident wrote a 786.5s duration (one misfiled
+    // local download's length) over a 15.3h book; every client then drew the
+    // scrubber/resume math against 786s until something overwrote it.
+    if (
+      progressRecord && totalDuration > 0 && storedProgressDuration > 0 &&
+      (storedProgressDuration > totalDuration * 3 ||
+        storedProgressDuration < totalDuration / 3)
+    ) {
+      const healedTime = Math.max(0, Math.min(currentTime, totalDuration));
+      currentTime = healedTime;
+      const healedFinished = healedTime >= totalDuration - 5;
+      try {
+        await supabase
+          .from("media_progress")
+          .update({
+            duration: totalDuration,
+            current_time_pos: healedTime,
+            progress: healedTime / totalDuration,
+            is_finished: healedFinished,
+            finished_at: healedFinished ? new Date().toISOString() : null,
+            last_update: new Date().toISOString(),
+          })
+          .eq("id", progressRecord.id);
+        console.warn(
+          `[PlaybackService] Healed bogus stored progress duration ${storedProgressDuration}s -> ${totalDuration}s for item ${libraryItemId}`,
+        );
+      } catch (healErr) {
+        console.warn(
+          `[PlaybackService] Failed to heal progress duration for item ${libraryItemId}:`,
+          healErr,
+        );
+      }
+    }
+
     const sessionUuid = crypto.randomUUID();
 
     // Persist playback session in background so listening history and sessions management stay in sync

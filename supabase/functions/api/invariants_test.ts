@@ -66,6 +66,37 @@ Deno.test("invariants: sane input passes through untouched", () => {
   assertEquals(out.corrections.length, 0);
 });
 
+Deno.test("invariants: authoritative runtime replaces a corrupt local-file duration (Sapiens incident)", () => {
+  // A misfiled 786.5s local download synced over the real 15.3h book.
+  const out = sanitizeProgressInput(
+    { currentTime: 300, duration: 786.5, progress: 300 / 786.5 },
+    { authoritativeDuration: 55090.131882 },
+  );
+  assertEquals(out.duration, 55090.131882);
+  assertEquals(out.currentTime, 300);
+  assertEquals(out.progress < 0.01, true);
+  assertEquals(out.corrections.some((c) => c.includes("item runtime")), true);
+});
+
+Deno.test("invariants: authoritative runtime rescues a missing duration from the progress fraction", () => {
+  const out = sanitizeProgressInput(
+    { progress: 0.5 },
+    { authoritativeDuration: 3600 },
+  );
+  assertEquals(out.duration, 3600);
+  assertEquals(out.currentTime, 1800);
+  assertEquals(out.progress, 0.5);
+});
+
+Deno.test("invariants: authoritative runtime never accepts an implausible item total", () => {
+  const out = sanitizeProgressInput(
+    { currentTime: 100, duration: 786, progress: 100 / 786 },
+    { authoritativeDuration: 24 * 365 * 3600 },
+  );
+  assertEquals(out.duration, 786);
+  assertEquals(out.currentTime, 100);
+});
+
 Deno.test("invariants: item warnings fire for giant tracks and totals", () => {
   const giant = { metadata: { duration: 25 * 3600 } };
   const normal = Array.from({ length: 10 }, () => ({

@@ -57,6 +57,16 @@ export interface ProgressInput {
   progress?: number;
 }
 
+export interface ProgressSanityOptions {
+  /**
+   * Real runtime of the library item from the database. When present it is
+   * authoritative: a client-reported duration that wildly disagrees (the
+   * Sapiens 786.5s local-file duration over a 15.3h book) is replaced so a
+   * corrupt local download can never poison cross-device resume state.
+   */
+  authoritativeDuration?: number | null;
+}
+
 export interface SanitizedProgress {
   currentTime: number;
   duration: number;
@@ -72,17 +82,22 @@ export interface SanitizedProgress {
  */
 export function sanitizeProgressInput(
   input: ProgressInput,
+  options: ProgressSanityOptions = {},
 ): SanitizedProgress {
   const corrections: string[] = [];
   const finite = (v: unknown): v is number =>
     typeof v === "number" && Number.isFinite(v);
 
-  let duration = finite(input.duration) && input.duration > 0
+  const rawDuration = finite(input.duration) && input.duration > 0
     ? input.duration
     : 0;
-  let currentTime = finite(input.currentTime) && input.currentTime > 0
-    ? input.currentTime
-    : 0;
+  let duration = rawDuration;
+  let currentTime = 0;
+  let hasExplicitCurrentTime = false;
+  if (finite(input.currentTime) && input.currentTime > 0) {
+    currentTime = input.currentTime;
+    hasExplicitCurrentTime = true;
+  }
 
   if (input.duration !== undefined && !finite(input.duration)) {
     corrections.push("duration non-finite -> 0");
@@ -96,6 +111,54 @@ export function sanitizeProgressInput(
     );
     duration = MAX_ITEM_DURATION_S;
   }
+  // A caller that sends only a fraction (no position) still has a position.
+  if (
+    !hasExplicitCurrentTime && finite(input.progress) &&
+    input.progress >= 0 && input.progress <= 1 && duration > 0
+  ) {
+    currentTime = input.progress * duration;
+  }
+  // Clamp the position against what the client claimed before touching the
+  // duration, so an out-of-range client claim cannot survive a later correction.
+  if (duration > 0 && currentTime > duration) {
+    corrections.push(
+      `currentTime ${currentTime}s clamped to duration ${duration}s`,
+    );
+    currentTime = duration;
+  }
+
+  const authoritative = finite(options.authoritativeDuration) &&
+      options.authoritativeDuration > 0 &&
+      options.authoritativeDuration <= MAX_ITEM_DURATION_S
+    ? options.authoritativeDuration
+    : 0;
+  let durationCorrected = false;
+  if (authoritative > 0) {
+    const compareDuration = rawDuration > 0 ? rawDuration : duration;
+    const implausible = compareDuration > 0 &&
+      (compareDuration > authoritative * 3 ||
+        compareDuration < authoritative / 3);
+    const missingButPositionKnown = compareDuration === 0 &&
+      (currentTime > 0 ||
+        (finite(input.progress) && input.progress > 0));
+    if (implausible || missingButPositionKnown) {
+      corrections.push(
+        implausible
+          ? `duration ${compareDuration}s disagrees with item runtime ${authoritative}s -> ${authoritative}s`
+          : `missing duration -> item runtime ${authoritative}s`,
+      );
+      const derivedFromFraction = !hasExplicitCurrentTime &&
+        rawDuration === 0 &&
+        finite(input.progress) && input.progress >= 0 && input.progress <= 1;
+      duration = authoritative;
+      durationCorrected = true;
+      // No client duration existed to derive a position from earlier; the
+      // fraction still maps onto the item's real runtime.
+      if (derivedFromFraction && finite(input.progress)) {
+        currentTime = input.progress * authoritative;
+      }
+    }
+  }
   if (duration > 0 && currentTime > duration) {
     corrections.push(
       `currentTime ${currentTime}s clamped to duration ${duration}s`,
@@ -104,10 +167,14 @@ export function sanitizeProgressInput(
   }
 
   let finalProgress = finite(input.progress) ? input.progress : -1;
-  if (finalProgress < 0 || finalProgress > 1) {
+  if (
+    durationCorrected || finalProgress < 0 || finalProgress > 1
+  ) {
     finalProgress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
-    if (finite(input.progress)) {
+    if (finite(input.progress) && !durationCorrected) {
       corrections.push("progress out of range -> recomputed");
+    } else if (finite(input.progress) && durationCorrected) {
+      corrections.push("progress recomputed against item runtime");
     }
   }
 
