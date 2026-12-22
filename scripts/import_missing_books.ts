@@ -31,6 +31,11 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { parseBuffer } from "music-metadata";
+import { normalizeTitleForMatch } from "../supabase/functions/_shared/titleMatch.ts";
+import {
+  isDiscLikeFolderName,
+  matchFolder,
+} from "../supabase/functions/_shared/bookFolderMatcher.ts";
 
 import {
   BUCKET_Tiers,
@@ -215,7 +220,7 @@ const PLAN: Array<{ dir: string; titleLike: string }> = [
   },
 ];
 
-const normKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+const normKey = (s: string) => normalizeTitleForMatch(s).replace(/\s+/g, "");
 
 async function itemIdFor(
   titleLike: string,
@@ -348,6 +353,68 @@ interface LibraryFileEntry {
   [key: string]: unknown;
 }
 
+async function hasDirectAudio(dir: string): Promise<boolean> {
+  try {
+    for await (const e of Deno.readDir(dir)) {
+      if (
+        e.isFile && !e.name.startsWith(".") &&
+        AUDIO.some((x) => e.name.toLowerCase().endsWith(x))
+      ) return true;
+    }
+  } catch { /* unreadable */ }
+  return false;
+}
+
+async function hasAudioAnywhere(dir: string): Promise<boolean> {
+  if (await hasDirectAudio(dir)) return true;
+  try {
+    for await (const e of Deno.readDir(dir)) {
+      if (e.isDirectory && !e.name.startsWith(".")) {
+        if (await hasAudioAnywhere(`${dir}/${e.name}`)) return true;
+      }
+    }
+  } catch { /* unreadable */ }
+  return false;
+}
+
+/// A book folder either has audio directly, or is a wrapper whose only audio is
+/// in disc/part subfolders (Disc 1/Disc 2). Author/collection folders are
+/// descended so each book below them is matched on its own title.
+async function discoverBookDirs(
+  root: string,
+): Promise<Array<{ dir: string; name: string }>> {
+  const out: Array<{ dir: string; name: string }> = [];
+  async function scan(dir: string, name: string): Promise<void> {
+    if (!(await hasAudioAnywhere(dir))) return;
+    if (await hasDirectAudio(dir)) {
+      out.push({ dir, name });
+      return;
+    }
+    const audioChildren: string[] = [];
+    try {
+      for await (const e of Deno.readDir(dir)) {
+        if (e.isDirectory && !e.name.startsWith(".")) {
+          if (await hasAudioAnywhere(`${dir}/${e.name}`)) {
+            audioChildren.push(e.name);
+          }
+        }
+      }
+    } catch {
+      return;
+    }
+    if (audioChildren.length > 0 && audioChildren.every(isDiscLikeFolderName)) {
+      out.push({ dir, name });
+      return;
+    }
+    for (const child of audioChildren) await scan(`${dir}/${child}`, child);
+  }
+  for await (const e of Deno.readDir(root)) {
+    if (!e.isDirectory || e.name.startsWith(".")) continue;
+    await scan(`${root}/${e.name}`, e.name);
+  }
+  return out;
+}
+
 async function collectTargets(): Promise<ImportTarget[]> {
   const targets: ImportTarget[] = [];
 
@@ -384,40 +451,56 @@ async function collectTargets(): Promise<ImportTarget[]> {
     return targets;
   }
 
-  // Mode 3: Auto-Match subdirectories
+  // Mode 3: Auto-Match subdirectories (recursive book-folder discovery)
   if (AUTO_MATCH) {
-    console.log(`Scanning "${SOURCE_ROOT}" for book subdirectories...`);
+    console.log(`Scanning "${SOURCE_ROOT}" for book folders...`);
     const { data: allItems } = await db.from("library_items").select(
       "id, title, path",
     );
     const items = allItems || [];
+    const folders = await discoverBookDirs(SOURCE_ROOT);
+    console.log(`Found ${folders.length} book folder(s)`);
 
-    for await (const entry of Deno.readDir(SOURCE_ROOT)) {
-      if (!entry.isDirectory || entry.name.startsWith(".")) continue;
-      const subDir = `${SOURCE_ROOT}/${entry.name}`;
-      const folderKey = normKey(entry.name);
-
-      const matched = items.find((it) => {
-        const titleKey = normKey(it.title || "");
-        const pathKey = normKey(it.path || "");
-        return (
-          folderKey.includes(titleKey) ||
-          titleKey.includes(folderKey) ||
-          (pathKey && folderKey.includes(pathKey))
+    const matchesByItem = new Map<
+      string,
+      Array<{ dir: string; name: string }>
+    >();
+    for (const folder of folders) {
+      const res = matchFolder(folder.name, items);
+      if (res.item) {
+        const list = matchesByItem.get(res.item.id) ?? [];
+        list.push({ dir: folder.dir, name: folder.name });
+        matchesByItem.set(res.item.id, list);
+      } else if (res.ambiguous) {
+        console.log(
+          `  [auto-match] AMBIGUOUS folder "${folder.name}" -> ${
+            res.candidates.slice(0, 3).map((c) => c.item.title).join(" | ")
+          }`,
         );
-      });
-
-      if (matched) {
-        targets.push({
-          dirPath: subDir,
-          itemId: matched.id,
-          bookTitle: matched.title,
-        });
       } else {
         console.log(
-          `  [auto-match] No DB item match for folder "${entry.name}"`,
+          `  [auto-match] No DB item match for folder "${folder.name}" (best ${
+            res.score.toFixed(2)
+          })`,
         );
       }
+    }
+    for (const [itemId, list] of matchesByItem) {
+      if (list.length > 1) {
+        console.log(
+          `  [auto-match] AMBIGUOUS item ${itemId} matched by ${list.length} folders (${
+            list.map((f) => f.name).join(" | ")
+          }) — skipped`,
+        );
+        continue;
+      }
+      const item = items.find((it) => it.id === itemId);
+      if (!item) continue;
+      targets.push({
+        dirPath: list[0].dir,
+        itemId: item.id,
+        bookTitle: item.title,
+      });
     }
     return targets;
   }
