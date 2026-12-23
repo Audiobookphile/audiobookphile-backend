@@ -68,6 +68,7 @@ for (
     "B2_QUARTET",
     "B2_QUINTET",
     "B2_SEXTET",
+    "B2_SEPTET",
   ] as BucketTier[]
 ) {
   if (!isTierConfigured(tier)) continue;
