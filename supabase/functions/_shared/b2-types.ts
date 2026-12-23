@@ -7,7 +7,7 @@
  * in each file.
  *
  * EXPORTS:
- *   - BucketTier: Union type of all 7 bucket tier names
+ *   - BucketTier: Union type of all 8 bucket tier names
  *   - BucketConfig: Per-tier config interface
  *   - BucketHealth: Health tracking interface
  * ------------------------------------------------------------------------- */
@@ -19,7 +19,8 @@ export type BucketTier =
   | "B2_QUARTET"
   | "B2_QUINTET"
   | "B2_SEXTET"
-  | "B2_SEPTET";
+  | "B2_SEPTET"
+  | "B2_OCTET";
 
 export interface BucketConfig {
   tier: BucketTier;
