@@ -74,6 +74,7 @@ for (
     "B2_DECTET",
     "B2_UNDECET",
     "B2_DUODECET",
+    "B2_TREDECET",
   ] as BucketTier[]
 ) {
   if (!isTierConfigured(tier)) continue;

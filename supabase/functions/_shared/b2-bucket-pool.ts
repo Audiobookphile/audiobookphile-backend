@@ -142,6 +142,8 @@ export function selectBucket(
       requestedTier = "B2_UNDECET";
     } else if (envTier === "DUODECET" || envTier === "B2_DUODECET") {
       requestedTier = "B2_DUODECET";
+    } else if (envTier === "TREDECET" || envTier === "B2_TREDECET") {
+      requestedTier = "B2_TREDECET";
     } else if (envTier === "PRIMARY" || envTier === "B2") {
       requestedTier = "B2";
     }
@@ -157,6 +159,7 @@ export function selectBucket(
 
   // Priority search chain: prioritize verified active tiers (QUINTET, TERTIARY) then remaining
   const candidateChain: BucketTier[] = [
+    "B2_TREDECET",
     "B2_DUODECET",
     "B2_UNDECET",
     "B2_DECTET",
@@ -194,7 +197,7 @@ export function selectBucket(
       `Configured tiers: [${getConfiguredTiers().join(", ") || "none"}]. ` +
       `Set at least one tier in Supabase secrets or .env.local ` +
       `(B2_KEY_ID/B2_APP_KEY/B2_BUCKET_NAME, B2_SECONDARY_*, B2_TERTIARY_*, ` +
-      `B2_QUARTET_*, B2_QUINTA_*, B2_SEXTET_*, B2_SEPTET_*, B2_OCTET_*, B2_NONET_*, B2_DECTET_*, B2_UNDECET_*, or B2_DUODECET_*).`,
+      `B2_QUARTET_*, B2_QUINTA_*, B2_SEXTET_*, B2_SEPTET_*, B2_OCTET_*, B2_NONET_*, B2_DECTET_*, B2_UNDECET_*, B2_DUODECET_*, or B2_TREDECET_*).`,
   );
 }
 

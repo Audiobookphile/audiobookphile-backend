@@ -119,6 +119,11 @@ jobs:
           B2_DUODECET_BUCKET_NAME: ${{ secrets.B2_DUODECET_BUCKET_NAME }}
           B2_DUODECET_ENDPOINT: ${{ secrets.B2_DUODECET_ENDPOINT }}
           B2_DUODECET_REGION: ${{ secrets.B2_DUODECET_REGION }}
+          B2_TREDECET_KEY_ID: ${{ secrets.B2_TREDECET_KEY_ID }}
+          B2_TREDECET_APP_KEY: ${{ secrets.B2_TREDECET_APP_KEY }}
+          B2_TREDECET_BUCKET_NAME: ${{ secrets.B2_TREDECET_BUCKET_NAME }}
+          B2_TREDECET_ENDPOINT: ${{ secrets.B2_TREDECET_ENDPOINT }}
+          B2_TREDECET_REGION: ${{ secrets.B2_TREDECET_REGION }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
             echo "::error::Missing Supabase credentials; cannot audit."
@@ -139,7 +144,8 @@ jobs:
                   B2_NONET_KEY_ID B2_NONET_APP_KEY B2_NONET_BUCKET_NAME \
                   B2_DECTET_KEY_ID B2_DECTET_APP_KEY B2_DECTET_BUCKET_NAME \
                   B2_UNDECET_KEY_ID B2_UNDECET_APP_KEY B2_UNDECET_BUCKET_NAME \
-                  B2_DUODECET_KEY_ID B2_DUODECET_APP_KEY B2_DUODECET_BUCKET_NAME
+                  B2_DUODECET_KEY_ID B2_DUODECET_APP_KEY B2_DUODECET_BUCKET_NAME \
+                  B2_TREDECET_KEY_ID B2_TREDECET_APP_KEY B2_TREDECET_BUCKET_NAME
           fi
           set -o pipefail
           deno run --allow-all scripts/library_review.ts 2>&1 | tee review.log
@@ -160,6 +166,7 @@ jobs:
           B2_DECTET_KEY_ID: ${{ secrets.B2_DECTET_KEY_ID }}
           B2_UNDECET_KEY_ID: ${{ secrets.B2_UNDECET_KEY_ID }}
           B2_DUODECET_KEY_ID: ${{ secrets.B2_DUODECET_KEY_ID }}
+          B2_TREDECET_KEY_ID: ${{ secrets.B2_TREDECET_KEY_ID }}
         run: |
           # A credential-less tier is skipped without warning, so an audit that
           # silently scanned zero buckets still looks like a clean pass. Say so
@@ -167,7 +174,7 @@ jobs:
           # very different findings.
           if [ -z "$B2_KEY_ID" ] && [ -z "$B2_SECONDARY_KEY_ID" ] && \
              [ -z "$B2_TERTIARY_KEY_ID" ] && [ -z "$B2_QUARTET_KEY_ID" ] && \
-             [ -z "$B2_QUINTA_KEY_ID" ] && [ -z "$B2_SEXTET_KEY_ID" ] && [ -z "$B2_SEPTET_KEY_ID" ] && [ -z "$B2_OCTET_KEY_ID" ] && [ -z "$B2_NONET_KEY_ID" ] && [ -z "$B2_DECTET_KEY_ID" ] && [ -z "$B2_UNDECET_KEY_ID" ] && [ -z "$B2_DUODECET_KEY_ID" ]; then
+             [ -z "$B2_QUINTA_KEY_ID" ] && [ -z "$B2_SEXTET_KEY_ID" ] && [ -z "$B2_SEPTET_KEY_ID" ] && [ -z "$B2_OCTET_KEY_ID" ] && [ -z "$B2_NONET_KEY_ID" ] && [ -z "$B2_DECTET_KEY_ID" ] && [ -z "$B2_UNDECET_KEY_ID" ] && [ -z "$B2_DUODECET_KEY_ID" ] && [ -z "$B2_TREDECET_KEY_ID" ]; then
             {
               echo "## Storage checks skipped"
               echo
