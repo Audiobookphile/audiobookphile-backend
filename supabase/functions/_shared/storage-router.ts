@@ -2,18 +2,18 @@
  * STORAGE ROUTER — AUDIO IS B2-ONLY (Supabase is covers/light only)
  *
  * PURPOSE: Routes AUDIO storage paths (b2-tertiary://, b2-secondary://,
- * b2-quartet://, b2-quinta://, b2-primary://, b2://) to the correct B2 client.
+ * b2-quartet://, b2-quinta://, b2-sextet://, b2-primary://, b2://) to the correct B2 client.
  * Supabase Storage is NEVER used for audiobooks — only for light assets
  * (covers bucket, author avatars) via direct
  * supabase.storage.from("covers") calls OUTSIDE this router.
  *
- * Probing order: b2-quinta → b2-tertiary → b2-primary → b2-secondary →
+ * Probing order: b2-sextet → b2-quinta → b2-tertiary → b2-primary → b2-secondary →
  * b2-quartet (matches selectBucket() candidateChain in
  * b2-bucket-pool.ts so uploads and fetch-time resolution agree on priority).
  *
  * KEY IMPROVEMENTS:
  *   - Config from b2-config.ts single source (not scattered env reads)
- *   - Full support for all 5 B2 tiers including B2_QUARTET and B2_QUINTET
+ *   - Full support for all 6 B2 tiers including B2_QUARTET, B2_QUINTET and B2_SEXTET
  *   - Support for both hyphenated (b2-secondary://) and underscored (b2_secondary://) schemes
  *   - Proactive multi-candidate legacy path resolution
  *   - Real HEAD probes with health-gated fallbacks
@@ -44,6 +44,10 @@ export function b2QuintaConfigured(): boolean {
   return isTierConfigured("B2_QUINTET");
 }
 
+export function b2SextetConfigured(): boolean {
+  return isTierConfigured("B2_SEXTET");
+}
+
 export function b2QuartetConfigured(): boolean {
   return isTierConfigured("B2_QUARTET");
 }
@@ -70,6 +74,8 @@ export function tierToPrefix(tier: BucketTier | "SUPABASE"): string {
       return "b2-quartet://";
     case "B2_QUINTET":
       return "b2-quinta://";
+    case "B2_SEXTET":
+      return "b2-sextet://";
     case "B2":
       return "b2://";
     case "SUPABASE":
@@ -163,6 +169,14 @@ export class StorageRouter {
       return {
         tier: "B2_QUINTET",
         key: path.replace(/^b2[-_]quint(?:et|a):\/\//, ""),
+      };
+    }
+    if (
+      path.startsWith("b2-sextet://") || path.startsWith("b2_sextet://")
+    ) {
+      return {
+        tier: "B2_SEXTET",
+        key: path.replace(/^b2[-_]sextet:\/\//, ""),
       };
     }
     if (
@@ -285,11 +299,12 @@ export class StorageRouter {
   /* -------------------------------------------------------------------
    * probeKey — HEAD-probes one canonical key across every B2 backend, signing
    * on first hit. Probe order matches selectBucket() candidateChain:
-   *   1. b2-quinta (B2_QUINTET)
-   *   2. b2-tertiary
-   *   3. b2-primary (B2)
-   *   4. b2-secondary
-   *   5. b2-quartet
+   *   1. b2-sextet (B2_SEXTET)
+   *   2. b2-quinta (B2_QUINTET)
+   *   3. b2-tertiary
+   *   4. b2-primary (B2)
+   *   5. b2-secondary
+   *   6. b2-quartet
    * NOTE: no Supabase fallback — audio is B2-only by design (Supabase storage
    * is covers/light assets only, served from the "covers" bucket outside
    * this router).
@@ -302,6 +317,7 @@ export class StorageRouter {
     const cleanKey = key.replace(/^\/+/, "");
 
     const b2Tiers: BucketTier[] = [
+      "B2_SEXTET",
       "B2_QUINTET",
       "B2_TERTIARY",
       "B2",

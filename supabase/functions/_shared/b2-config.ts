@@ -7,8 +7,8 @@
  * compile-time validation of bucket tier readiness.
  *
  * TIER NAMING CONVENTION (CRITICAL):
- *   - Code tier names: B2, B2_SECONDARY, B2_TERTIARY, B2_QUARTET, B2_QUINTET
- *   - Env var prefixes: B2_, B2_SECONDARY_, B2_TERTIARY_, B2_QUARTET_, B2_QUINTA_
+ *   - Code tier names: B2, B2_SECONDARY, B2_TERTIARY, B2_QUARTET, B2_QUINTET, B2_SEXTET
+ *   - Env var prefixes: B2_, B2_SECONDARY_, B2_TERTIARY_, B2_QUARTET_, B2_QUINTA_, B2_SEXTET_
  *   - DISTINCTION: B2_QUINTET (code name) vs B2_QUINTA (env var prefix)
  *   - This is the most common gotcha — never confuse the code name with the
  *     environment variable prefix. The code uses the tier name; callers use
@@ -106,6 +106,20 @@ const bucketConfigs: Record<BucketTier, BucketConfig> = {
       !!Deno.env.get("B2_QUINTA_APP_KEY") &&
       !!Deno.env.get("B2_QUINTA_BUCKET_NAME"),
   },
+  B2_SEXTET: {
+    tier: "B2_SEXTET" as const,
+    keyId: Deno.env.get("B2_SEXTET_KEY_ID")!,
+    appKey: Deno.env.get("B2_SEXTET_APP_KEY")!,
+    endpoint: resolveS3Endpoint(
+      Deno.env.get("B2_SEXTET_ENDPOINT"),
+      Deno.env.get("B2_SEXTET_REGION") || "us-west-004",
+    ),
+    region: Deno.env.get("B2_SEXTET_REGION") || "us-west-004",
+    bucketName: Deno.env.get("B2_SEXTET_BUCKET_NAME")!,
+    isConfigured: !!Deno.env.get("B2_SEXTET_KEY_ID") &&
+      !!Deno.env.get("B2_SEXTET_APP_KEY") &&
+      !!Deno.env.get("B2_SEXTET_BUCKET_NAME"),
+  },
 };
 
 /* -------------------------------------------------------------------------
@@ -127,6 +141,7 @@ export const BUCKET_Tiers = [
   "B2_TERTIARY",
   "B2_QUARTET",
   "B2_QUINTET",
+  "B2_SEXTET",
 ] as const;
 
 /* -------------------------------------------------------------------------

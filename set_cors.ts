@@ -23,7 +23,7 @@
  *   deno run --allow-env --allow-net --allow-sys set_cors.ts
  *
  * Requires the B2_* / B2_SECONDARY_* / B2_TERTIARY_* / B2_QUARTET_* /
- * B2_QUINTA_* env vars (see .env.local). A tier is skipped when its env vars
+ * B2_QUINTA_* / B2_SEXTET_* env vars (see .env.local). A tier is skipped when its env vars
  * are blank (isTierConfigured).
  *
  * For key rotation (a separate concern), see scripts/ROTATE_B2_KEYS.md.
@@ -66,6 +66,7 @@ const PREFIX_TO_TIER: Record<string, BucketTier> = {
   B2_TERTIARY: "B2_TERTIARY",
   B2_QUARTET: "B2_QUARTET",
   B2_QUINTA: "B2_QUINTET",
+  B2_SEXTET: "B2_SEXTET",
 };
 
 const encoder = new TextEncoder();

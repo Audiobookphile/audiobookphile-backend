@@ -128,6 +128,8 @@ export function selectBucket(
       requestedTier = "B2_SECONDARY";
     } else if (envTier === "QUARTET" || envTier === "B2_QUARTET") {
       requestedTier = "B2_QUARTET";
+    } else if (envTier === "SEXTET" || envTier === "B2_SEXTET") {
+      requestedTier = "B2_SEXTET";
     } else if (envTier === "PRIMARY" || envTier === "B2") {
       requestedTier = "B2";
     }
@@ -143,6 +145,7 @@ export function selectBucket(
 
   // Priority search chain: prioritize verified active tiers (QUINTET, TERTIARY) then remaining
   const candidateChain: BucketTier[] = [
+    "B2_SEXTET",
     "B2_QUINTET",
     "B2_TERTIARY",
     "B2",
@@ -173,7 +176,7 @@ export function selectBucket(
       `Configured tiers: [${getConfiguredTiers().join(", ") || "none"}]. ` +
       `Set at least one tier in Supabase secrets or .env.local ` +
       `(B2_KEY_ID/B2_APP_KEY/B2_BUCKET_NAME, B2_SECONDARY_*, B2_TERTIARY_*, ` +
-      `B2_QUARTET_*, or B2_QUINTA_*).`,
+      `B2_QUARTET_*, B2_QUINTA_*, or B2_SEXTET_*).`,
   );
 }
 
