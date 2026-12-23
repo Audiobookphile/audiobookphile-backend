@@ -2,18 +2,18 @@
  * STORAGE ROUTER — AUDIO IS B2-ONLY (Supabase is covers/light only)
  *
  * PURPOSE: Routes AUDIO storage paths (b2-tertiary://, b2-secondary://,
- * b2-quartet://, b2-quinta://, b2-sextet://, b2-septet://, b2-octet://, b2-nonet://, b2-dectet://, b2-primary://, b2://) to the correct B2 client.
+ * b2-quartet://, b2-quinta://, b2-sextet://, b2-septet://, b2-octet://, b2-nonet://, b2-dectet://, b2-undecet://, b2-primary://, b2://) to the correct B2 client.
  * Supabase Storage is NEVER used for audiobooks — only for light assets
  * (covers bucket, author avatars) via direct
  * supabase.storage.from("covers") calls OUTSIDE this router.
  *
- * Probing order: b2-dectet → b2-nonet → b2-octet → b2-septet → b2-sextet → b2-quinta → b2-tertiary → b2-primary → b2-secondary →
+ * Probing order: b2-undecet → b2-dectet → b2-nonet → b2-octet → b2-septet → b2-sextet → b2-quinta → b2-tertiary → b2-primary → b2-secondary →
  * b2-quartet (matches selectBucket() candidateChain in
  * b2-bucket-pool.ts so uploads and fetch-time resolution agree on priority).
  *
  * KEY IMPROVEMENTS:
  *   - Config from b2-config.ts single source (not scattered env reads)
- *   - Full support for all 10 B2 tiers up to B2_DECTET
+ *   - Full support for all 11 B2 tiers up to B2_UNDECET
  *   - Support for both hyphenated (b2-secondary://) and underscored (b2_secondary://) schemes
  *   - Proactive multi-candidate legacy path resolution
  *   - Real HEAD probes with health-gated fallbacks
@@ -64,6 +64,10 @@ export function b2DectetConfigured(): boolean {
   return isTierConfigured("B2_DECTET");
 }
 
+export function b2UndecetConfigured(): boolean {
+  return isTierConfigured("B2_UNDECET");
+}
+
 export function b2QuartetConfigured(): boolean {
   return isTierConfigured("B2_QUARTET");
 }
@@ -100,6 +104,8 @@ export function tierToPrefix(tier: BucketTier | "SUPABASE"): string {
       return "b2-nonet://";
     case "B2_DECTET":
       return "b2-dectet://";
+    case "B2_UNDECET":
+      return "b2-undecet://";
     case "B2":
       return "b2://";
     case "SUPABASE":
@@ -236,6 +242,14 @@ export class StorageRouter {
       };
     }
     if (
+      path.startsWith("b2-undecet://") || path.startsWith("b2_undecet://")
+    ) {
+      return {
+        tier: "B2_UNDECET",
+        key: path.replace(/^b2[-_]undecet:\/\//, ""),
+      };
+    }
+    if (
       path.startsWith("b2://") ||
       path.startsWith("b2-primary://") ||
       path.startsWith("b2_primary://") ||
@@ -355,16 +369,17 @@ export class StorageRouter {
   /* -------------------------------------------------------------------
    * probeKey — HEAD-probes one canonical key across every B2 backend, signing
    * on first hit. Probe order matches selectBucket() candidateChain:
-   *   1. b2-dectet (B2_DECTET)
-   *   2. b2-nonet (B2_NONET)
-   *   3. b2-octet (B2_OCTET)
-   *   4. b2-septet (B2_SEPTET)
-   *   5. b2-sextet (B2_SEXTET)
-   *   6. b2-quinta (B2_QUINTET)
-   *   7. b2-tertiary
-   *   8. b2-primary (B2)
-   *   9. b2-secondary
-   *   10. b2-quartet
+   *   1. b2-undecet (B2_UNDECET)
+   *   2. b2-dectet (B2_DECTET)
+   *   3. b2-nonet (B2_NONET)
+   *   4. b2-octet (B2_OCTET)
+   *   5. b2-septet (B2_SEPTET)
+   *   6. b2-sextet (B2_SEXTET)
+   *   7. b2-quinta (B2_QUINTET)
+   *   8. b2-tertiary
+   *   9. b2-primary (B2)
+   *   10. b2-secondary
+   *   11. b2-quartet
    * NOTE: no Supabase fallback — audio is B2-only by design (Supabase storage
    * is covers/light assets only, served from the "covers" bucket outside
    * this router).
@@ -377,6 +392,7 @@ export class StorageRouter {
     const cleanKey = key.replace(/^\/+/, "");
 
     const b2Tiers: BucketTier[] = [
+      "B2_UNDECET",
       "B2_DECTET",
       "B2_NONET",
       "B2_OCTET",
