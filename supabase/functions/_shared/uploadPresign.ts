@@ -40,11 +40,11 @@ function getOrCreateClient(tier: BucketTier): S3Client {
 
 /* -------------------------------------------------------------------------
  * Presign an upload using the intelligent bucket pool selection.
- * Automatically selects the best available bucket from the pool (tredecet →
- * duodecet → undecet → dectet → nonet → octet → septet → sextet → quinta → tertiary → primary → secondary → quartet) using health-aware strategy.
+ * Automatically selects the best available bucket from the pool (quindecet →
+ * quattuordecet → tredecet → duodecet → undecet → dectet → nonet → octet → septet → sextet → quinta → tertiary → primary → secondary → quartet) using health-aware strategy.
  *
  * FALLBACK CHAIN (health-gated, same order as selectBucket()):
- *   B2_TREDECET → B2_DUODECET → B2_UNDECET → B2_DECTET → B2_NONET → B2_OCTET → B2_SEPTET → B2_SEXTET → B2_QUINTET → B2_TERTIARY → B2 → B2_SECONDARY → B2_QUARTET
+ *   B2_QUINDECET → B2_QUATTUORDECET → B2_TREDECET → B2_DUODECET → B2_UNDECET → B2_DECTET → B2_NONET → B2_OCTET → B2_SEPTET → B2_SEXTET → B2_QUINTET → B2_TERTIARY → B2 → B2_SECONDARY → B2_QUARTET
  *
  * Each tier is checked for health before attempting. If a tier is not
  * configured or is unhealthy, it's skipped automatically.
@@ -98,6 +98,8 @@ export async function presignUpload(
   } catch (error) {
     /* If selected tier fails, try fallback buckets in pool-priority order */
     const fallbackChain: BucketTier[] = [
+      "B2_QUINDECET",
+      "B2_QUATTUORDECET",
       "B2_TREDECET",
       "B2_DUODECET",
       "B2_UNDECET",

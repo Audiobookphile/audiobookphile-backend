@@ -62,6 +62,8 @@ const TIERS: BucketTier[] = [
   "B2_UNDECET",
   "B2_DUODECET",
   "B2_TREDECET",
+  "B2_QUATTUORDECET",
+  "B2_QUINDECET",
 ];
 
 type Finding = {
