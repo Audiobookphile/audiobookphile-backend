@@ -74,6 +74,7 @@ export async function refreshStorageIndex(
     "B2_SEXTET",
     "B2_SEPTET",
     "B2_OCTET",
+    "B2_NONET",
   ];
 
   const configuredTiers = tiers.filter((t) => isTierConfigured(t));
