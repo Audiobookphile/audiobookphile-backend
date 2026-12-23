@@ -58,6 +58,7 @@ const TIERS: BucketTier[] = [
   "B2_SEPTET",
   "B2_OCTET",
   "B2_NONET",
+  "B2_DECTET",
 ];
 
 type Finding = {

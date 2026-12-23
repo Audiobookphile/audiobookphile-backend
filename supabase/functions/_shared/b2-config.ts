@@ -7,8 +7,8 @@
  * compile-time validation of bucket tier readiness.
  *
  * TIER NAMING CONVENTION (CRITICAL):
- *   - Code tier names: B2, B2_SECONDARY, B2_TERTIARY, B2_QUARTET, B2_QUINTET, B2_SEXTET, B2_SEPTET, B2_OCTET, B2_NONET
- *   - Env var prefixes: B2_, B2_SECONDARY_, B2_TERTIARY_, B2_QUARTET_, B2_QUINTA_, B2_SEXTET_, B2_SEPTET_, B2_OCTET_, B2_NONET_
+ *   - Code tier names: B2, B2_SECONDARY, B2_TERTIARY, B2_QUARTET, B2_QUINTET, B2_SEXTET, B2_SEPTET, B2_OCTET, B2_NONET, B2_DECTET
+ *   - Env var prefixes: B2_, B2_SECONDARY_, B2_TERTIARY_, B2_QUARTET_, B2_QUINTA_, B2_SEXTET_, B2_SEPTET_, B2_OCTET_, B2_NONET_, B2_DECTET_
  *   - DISTINCTION: B2_QUINTET (code name) vs B2_QUINTA (env var prefix)
  *   - This is the most common gotcha — never confuse the code name with the
  *     environment variable prefix. The code uses the tier name; callers use
@@ -162,6 +162,20 @@ const bucketConfigs: Record<BucketTier, BucketConfig> = {
       !!Deno.env.get("B2_NONET_APP_KEY") &&
       !!Deno.env.get("B2_NONET_BUCKET_NAME"),
   },
+  B2_DECTET: {
+    tier: "B2_DECTET" as const,
+    keyId: Deno.env.get("B2_DECTET_KEY_ID")!,
+    appKey: Deno.env.get("B2_DECTET_APP_KEY")!,
+    endpoint: resolveS3Endpoint(
+      Deno.env.get("B2_DECTET_ENDPOINT"),
+      Deno.env.get("B2_DECTET_REGION") || "us-west-004",
+    ),
+    region: Deno.env.get("B2_DECTET_REGION") || "us-west-004",
+    bucketName: Deno.env.get("B2_DECTET_BUCKET_NAME")!,
+    isConfigured: !!Deno.env.get("B2_DECTET_KEY_ID") &&
+      !!Deno.env.get("B2_DECTET_APP_KEY") &&
+      !!Deno.env.get("B2_DECTET_BUCKET_NAME"),
+  },
 };
 
 /* -------------------------------------------------------------------------
@@ -187,6 +201,7 @@ export const BUCKET_Tiers = [
   "B2_SEPTET",
   "B2_OCTET",
   "B2_NONET",
+  "B2_DECTET",
 ] as const;
 
 /* -------------------------------------------------------------------------
