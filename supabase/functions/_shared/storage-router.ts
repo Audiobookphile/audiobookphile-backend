@@ -2,18 +2,18 @@
  * STORAGE ROUTER — AUDIO IS B2-ONLY (Supabase is covers/light only)
  *
  * PURPOSE: Routes AUDIO storage paths (b2-tertiary://, b2-secondary://,
- * b2-quartet://, b2-quinta://, b2-sextet://, b2-septet://, b2-octet://, b2-nonet://, b2-dectet://, b2-undecet://, b2-duodecet://, b2-tredecet://, b2-quattuordecet://, b2-quindecet://, b2-primary://, b2://) to the correct B2 client.
+ * b2-quartet://, b2-quinta://, b2-sextet://, b2-septet://, b2-octet://, b2-nonet://, b2-dectet://, b2-undecet://, b2-duodecet://, b2-tredecet://, b2-quattuordecet://, b2-quindecet://, b2-sexdecet://, b2-primary://, b2://) to the correct B2 client.
  * Supabase Storage is NEVER used for audiobooks — only for light assets
  * (covers bucket, author avatars) via direct
  * supabase.storage.from("covers") calls OUTSIDE this router.
  *
- * Probing order: b2-quindecet → b2-quattuordecet → b2-tredecet → b2-duodecet → b2-undecet → b2-dectet → b2-nonet → b2-octet → b2-septet → b2-sextet → b2-quinta → b2-tertiary → b2-primary → b2-secondary →
+ * Probing order: b2-sexdecet → b2-quindecet → b2-quattuordecet → b2-tredecet → b2-duodecet → b2-undecet → b2-dectet → b2-nonet → b2-octet → b2-septet → b2-sextet → b2-quinta → b2-tertiary → b2-primary → b2-secondary →
  * b2-quartet (matches selectBucket() candidateChain in
  * b2-bucket-pool.ts so uploads and fetch-time resolution agree on priority).
  *
  * KEY IMPROVEMENTS:
  *   - Config from b2-config.ts single source (not scattered env reads)
- *   - Full support for all 15 B2 tiers up to B2_QUINDECET
+ *   - Full support for all 16 B2 tiers up to B2_SEXDECET
  *   - Support for both hyphenated (b2-secondary://) and underscored (b2_secondary://) schemes
  *   - Proactive multi-candidate legacy path resolution
  *   - Real HEAD probes with health-gated fallbacks
@@ -84,6 +84,10 @@ export function b2QuindecetConfigured(): boolean {
   return isTierConfigured("B2_QUINDECET");
 }
 
+export function b2SexdecetConfigured(): boolean {
+  return isTierConfigured("B2_SEXDECET");
+}
+
 export function b2QuartetConfigured(): boolean {
   return isTierConfigured("B2_QUARTET");
 }
@@ -130,6 +134,8 @@ export function tierToPrefix(tier: BucketTier | "SUPABASE"): string {
       return "b2-quattuordecet://";
     case "B2_QUINDECET":
       return "b2-quindecet://";
+    case "B2_SEXDECET":
+      return "b2-sexdecet://";
     case "B2":
       return "b2://";
     case "SUPABASE":
@@ -307,6 +313,14 @@ export class StorageRouter {
       };
     }
     if (
+      path.startsWith("b2-sexdecet://") || path.startsWith("b2_sexdecet://")
+    ) {
+      return {
+        tier: "B2_SEXDECET",
+        key: path.replace(/^b2[-_]sexdecet:\/\//, ""),
+      };
+    }
+    if (
       path.startsWith("b2://") ||
       path.startsWith("b2-primary://") ||
       path.startsWith("b2_primary://") ||
@@ -426,21 +440,22 @@ export class StorageRouter {
   /* -------------------------------------------------------------------
    * probeKey — HEAD-probes one canonical key across every B2 backend, signing
    * on first hit. Probe order matches selectBucket() candidateChain:
-   *   1. b2-quindecet (B2_QUINDECET)
-   *   2. b2-quattuordecet (B2_QUATTUORDECET)
+   *   1. b2-sexdecet (B2_SEXDECET)
+   *   2. b2-quindecet (B2_QUINDECET)
+   *   3. b2-quattuordecet (B2_QUATTUORDECET)
    *   3. b2-tredecet (B2_TREDECET)
    *   4. b2-duodecet (B2_DUODECET)
    *   3. b2-undecet (B2_UNDECET)
    *   3. b2-dectet (B2_DECTET)
    *   3. b2-nonet (B2_NONET)
-   *   7. b2-octet (B2_OCTET)
-   *   8. b2-septet (B2_SEPTET)
-   *   9. b2-sextet (B2_SEXTET)
-   *   10. b2-quinta (B2_QUINTET)
-   *   11. b2-tertiary
-   *   12. b2-primary (B2)
-   *   13. b2-secondary
-   *   14. b2-quartet
+   *   8. b2-octet (B2_OCTET)
+   *   9. b2-septet (B2_SEPTET)
+   *   10. b2-sextet (B2_SEXTET)
+   *   11. b2-quinta (B2_QUINTET)
+   *   12. b2-tertiary
+   *   13. b2-primary (B2)
+   *   14. b2-secondary
+   *   15. b2-quartet
    * NOTE: no Supabase fallback — audio is B2-only by design (Supabase storage
    * is covers/light assets only, served from the "covers" bucket outside
    * this router).
@@ -453,6 +468,7 @@ export class StorageRouter {
     const cleanKey = key.replace(/^\/+/, "");
 
     const b2Tiers: BucketTier[] = [
+      "B2_SEXDECET",
       "B2_QUINDECET",
       "B2_QUATTUORDECET",
       "B2_TREDECET",
