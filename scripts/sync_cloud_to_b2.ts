@@ -81,22 +81,75 @@ if (!isTierConfigured(B2_TIER)) {
   Deno.exit(1);
 }
 
-const config = getConfig(B2_TIER);
-const b2 = new S3Client({
-  endpoint: config.endpoint,
-  region: config.region,
-  credentials: {
-    accessKeyId: config.keyId,
-    secretAccessKey: config.appKey,
-  },
-  forcePathStyle: true,
-  // @ts-ignore runtime option not in pinned SDK types
-  requestChecksumCalculation: "WHEN_REQUIRED",
-  // @ts-ignore runtime option not in pinned SDK types
-  responseChecksumValidation: "WHEN_REQUIRED",
-});
-const B2_BUCKET = config.bucketName;
-const B2_PREFIX = tierToPrefix(B2_TIER);
+// ── Tier pool ───────────────────────────────────────────────────────────────
+// A B2 application key can carry a storage cap. When a bucket is full B2
+// answers "storage cap exceeded" and the upload cannot succeed there — so
+// the writer rotates to the next configured tier instead of failing the
+// whole sync. Every tier's prefix (b2-quinta://, b2-sextet:// ...) is
+// understood by the storage router, so tracks from one book may live on
+// different tiers without the client noticing.
+
+const tiersIdx = args.indexOf("--tiers");
+const requestedTiers = tiersIdx !== -1
+  ? args[tiersIdx + 1].split(",").map((t) => t.trim().toUpperCase())
+  : [...new Set([B2_TIER, ...BUCKET_Tiers])];
+
+interface TierRuntime {
+  tier: BucketTier;
+  bucket: string;
+  prefix: string;
+  client: S3Client;
+  exhausted: boolean;
+}
+
+const allTiers: TierRuntime[] = [];
+for (const tier of requestedTiers) {
+  if (!(BUCKET_Tiers as readonly string[]).includes(tier)) continue;
+  if (!isTierConfigured(tier as BucketTier)) continue;
+  const cfg = getConfig(tier as BucketTier);
+  allTiers.push({
+    tier: tier as BucketTier,
+    bucket: cfg.bucketName,
+    prefix: tierToPrefix(tier as BucketTier),
+    client: new S3Client({
+      endpoint: cfg.endpoint,
+      region: cfg.region,
+      credentials: { accessKeyId: cfg.keyId, secretAccessKey: cfg.appKey },
+      forcePathStyle: true,
+      // @ts-ignore runtime option not in pinned SDK types
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      // @ts-ignore runtime option not in pinned SDK types
+      responseChecksumValidation: "WHEN_REQUIRED",
+    }),
+    exhausted: false,
+  });
+}
+if (allTiers.length === 0) {
+  console.error("No configured B2 tiers available");
+  Deno.exit(1);
+}
+
+let currentTierIdx = 0;
+const tierOf = () => allTiers[currentTierIdx];
+
+function isCapExceeded(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /cap exceeded|storage cap|file count cap|too many files/i.test(msg);
+}
+
+/** Advance past an exhausted tier; returns false when every tier is full. */
+function rotateTier(): boolean {
+  allTiers[currentTierIdx].exhausted = true;
+  console.warn(`  ! tier ${tierOf().tier} is full — rotating`);
+  for (let i = 0; i < allTiers.length; i++) {
+    if (!allTiers[i].exhausted) {
+      currentTierIdx = i;
+      console.log(`  -> now writing to ${tierOf().tier} (${tierOf().bucket})`);
+      return true;
+    }
+  }
+  return false;
+}
 
 const AUDIO_EXT = [
   ".mp3",
@@ -113,15 +166,21 @@ const CONCURRENCY = 4;
 
 const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
-async function b2HeadSize(key: string): Promise<number | null> {
-  try {
-    const out = await b2.send(
-      new HeadObjectCommand({ Bucket: B2_BUCKET, Key: key }),
-    );
-    return Number(out.ContentLength ?? 0);
-  } catch {
-    return null;
+async function b2HeadSize(
+  key: string,
+): Promise<{ size: number; tier: TierRuntime } | null> {
+  for (const t of allTiers) {
+    if (t.exhausted) continue;
+    try {
+      const out = await t.client.send(
+        new HeadObjectCommand({ Bucket: t.bucket, Key: key }),
+      );
+      return { size: Number(out.ContentLength ?? 0), tier: t };
+    } catch {
+      // Not on this tier — probe the next one in the pool.
+    }
   }
+  return null;
 }
 
 interface AudioFile {
@@ -342,33 +401,49 @@ async function uploadFile(
   size: number,
   contentType: string,
   apply: boolean,
-): Promise<{ uploaded: boolean; skipped: boolean }> {
-  const remoteSize = await b2HeadSize(key);
-  if (remoteSize !== null && remoteSize === size) {
-    return { uploaded: false, skipped: true };
+): Promise<{ uploaded: boolean; skipped: boolean; tier: TierRuntime }> {
+  // Resume: if any tier already holds this object at the right size, reuse it.
+  const existing = await b2HeadSize(key);
+  if (existing && existing.size === size) {
+    return { uploaded: false, skipped: true, tier: existing.tier };
   }
-  if (!apply) return { uploaded: true, skipped: false };
+  if (!apply) return { uploaded: true, skipped: false, tier: tierOf() };
 
-  for (let attempt = 1; attempt <= 4; attempt++) {
+  let attempt = 1;
+  let rotations = 0;
+  while (attempt <= 4) {
+    const t = tierOf();
     try {
-      const file = await Deno.open(localPath, { read: true });
-      const body = file.readable;
-      await b2.send(
+      // The SDK's Deno path needs a concrete body (streams trip its
+      // checksum/length handling and fail as non-retryable). Audio files are
+      // bounded in size, so a buffer is the reliable choice here.
+      const body = await Deno.readFile(localPath);
+      await t.client.send(
         new PutObjectCommand({
-          Bucket: B2_BUCKET,
+          Bucket: t.bucket,
           Key: key,
           Body: body,
-          ContentLength: size,
+          ContentLength: body.byteLength,
           ContentType: contentType,
         }),
       );
-      return { uploaded: true, skipped: false };
+      return { uploaded: true, skipped: false, tier: t };
     } catch (err) {
+      if (isCapExceeded(err)) {
+        rotations++;
+        if (rotations > allTiers.length || !rotateTier()) {
+          throw new Error(
+            "All configured B2 tiers are full (storage cap exceeded)",
+          );
+        }
+        continue; // retry immediately on the next tier
+      }
       if (attempt === 4) throw err;
       await new Promise((r) => setTimeout(r, 1500 * attempt));
+      attempt++;
     }
   }
-  return { uploaded: false, skipped: false };
+  return { uploaded: false, skipped: false, tier: tierOf() };
 }
 
 async function readDuration(path: string, mime: string): Promise<number> {
@@ -384,7 +459,9 @@ async function readDuration(path: string, mime: string): Promise<number> {
 
 console.log(`\n=== Cloud -> B2 audiobook sync ===`);
 console.log(`Source : ${SOURCE_ROOT}`);
-console.log(`Tier   : ${B2_TIER} (${B2_BUCKET}) -> ${B2_PREFIX}`);
+console.log(
+  `Tiers  : ${allTiers.map((t) => `${t.tier}(${t.bucket})`).join(", ")}`,
+);
 console.log(`Mode   : ${APPLY ? "APPLY" : "DRY RUN"}`);
 console.log(
   `Create : ${
@@ -522,6 +599,7 @@ for (const folder of folders) {
           uploaded: res.uploaded,
           skipped: res.skipped,
           ok: true,
+          tier: res.tier,
         };
       } catch (err) {
         failedCount++;
@@ -540,6 +618,7 @@ for (const folder of folders) {
           uploaded: false,
           skipped: false,
           ok: false,
+          tier: tierOf(),
         };
       }
     }
@@ -567,7 +646,7 @@ for (const folder of folders) {
 
   const now = Date.now();
   fileResults.forEach((r, i) => {
-    const b2Path = `${B2_PREFIX}${r.b2Key}`;
+    const b2Path = `${r.tier.prefix}${r.b2Key}`;
     const prev = byName.get(r.safeName) ?? byName.get(r.file.name);
     const size = r.file.size;
     const duration = r.duration || Number(prev?.duration ?? 0);
