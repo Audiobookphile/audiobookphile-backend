@@ -77,6 +77,7 @@ const PREFIX_TO_TIER: Record<string, BucketTier> = {
   B2_QUATTUORDECET: "B2_QUATTUORDECET",
   B2_QUINDECET: "B2_QUINDECET",
   B2_SEXDECET: "B2_SEXDECET",
+  GRAPHON: "GRAPHON",
 };
 
 const encoder = new TextEncoder();
