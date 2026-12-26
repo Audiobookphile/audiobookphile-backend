@@ -139,12 +139,12 @@ jobs:
           B2_SEXDECET_BUCKET_NAME: ${{ secrets.B2_SEXDECET_BUCKET_NAME }}
           B2_SEXDECET_ENDPOINT: ${{ secrets.B2_SEXDECET_ENDPOINT }}
           B2_SEXDECET_REGION: ${{ secrets.B2_SEXDECET_REGION }}
-          # Graphon: only the key is a repo secret; the bucket + workspace are
-          # plain config (not sensitive) and live here so no extra secret slots
-          # are needed (the repo is at the 100-secret cap).
+          # Graphon: the key is a repo secret; the bucket + workspace are plain
+          # repo *variables* (not sensitive). The repo sits at GitHub's
+          # 100-secret cap, so non-sensitive config lives in variables.
           GRAPHON_API_KEY: ${{ secrets.GRAPHON_API_KEY }}
-          GRAPHON_BUCKET_NAME: audiobooks
-          GRAPHON_WORKSPACE_ID: wspd1om298vvu7v
+          GRAPHON_BUCKET_NAME: ${{ vars.GRAPHON_BUCKET_NAME }}
+          GRAPHON_WORKSPACE_ID: ${{ vars.GRAPHON_WORKSPACE_ID }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
             echo "::error::Missing Supabase credentials; cannot audit."
