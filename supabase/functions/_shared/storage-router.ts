@@ -88,6 +88,10 @@ export function b2SexdecetConfigured(): boolean {
   return isTierConfigured("B2_SEXDECET");
 }
 
+export function graphonConfigured(): boolean {
+  return isTierConfigured("GRAPHON");
+}
+
 export function b2QuartetConfigured(): boolean {
   return isTierConfigured("B2_QUARTET");
 }
@@ -106,6 +110,8 @@ export function b2SecondaryConfigured(): boolean {
 
 export function tierToPrefix(tier: BucketTier | "SUPABASE"): string {
   switch (tier) {
+    case "GRAPHON":
+      return "graphon://";
     case "B2_TERTIARY":
       return "b2-tertiary://";
     case "B2_SECONDARY":
@@ -192,6 +198,9 @@ export class StorageRouter {
 
     if (path.startsWith("supabase://")) {
       return { tier: "SUPABASE", key: path.replace("supabase://", "") };
+    }
+    if (path.startsWith("graphon://")) {
+      return { tier: "GRAPHON", key: path.replace("graphon://", "") };
     }
     if (
       path.startsWith("b2-tertiary://") || path.startsWith("b2_tertiary://")
@@ -468,6 +477,7 @@ export class StorageRouter {
     const cleanKey = key.replace(/^\/+/, "");
 
     const b2Tiers: BucketTier[] = [
+      "GRAPHON",
       "B2_SEXDECET",
       "B2_QUINDECET",
       "B2_QUATTUORDECET",
