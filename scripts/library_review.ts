@@ -49,6 +49,7 @@ if (!URL_BASE || !SVC) {
 const db = createClient(URL_BASE, SVC, { auth: { persistSession: false } });
 
 const TIERS: BucketTier[] = [
+  "GRAPHON",
   "B2",
   "B2_SECONDARY",
   "B2_TERTIARY",

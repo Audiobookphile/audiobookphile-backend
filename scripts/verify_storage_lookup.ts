@@ -62,6 +62,7 @@ function legacyMatch(
 const index: StorageIndexEntry[] = [];
 for (
   const tier of [
+    "GRAPHON",
     "B2",
     "B2_SECONDARY",
     "B2_TERTIARY",
