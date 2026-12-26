@@ -66,6 +66,7 @@ export async function refreshStorageIndex(
   }
 
   const tiers: BucketTier[] = [
+    "GRAPHON",
     "B2",
     "B2_SECONDARY",
     "B2_TERTIARY",

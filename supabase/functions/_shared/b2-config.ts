@@ -7,8 +7,16 @@
  * compile-time validation of bucket tier readiness.
  *
  * TIER NAMING CONVENTION (CRITICAL):
- *   - Code tier names: B2, B2_SECONDARY, B2_TERTIARY, B2_QUARTET, B2_QUINTET, B2_SEXTET, B2_SEPTET, B2_OCTET, B2_NONET, B2_DECTET, B2_UNDECET, B2_DUODECET, B2_TREDECET, B2_QUATTUORDECET, B2_QUINDECET, B2_SEXDECET
- *   - Env var prefixes: B2_, B2_SECONDARY_, B2_TERTIARY_, B2_QUARTET_, B2_QUINTA_, B2_SEXTET_, B2_SEPTET_, B2_OCTET_, B2_NONET_, B2_DECTET_, B2_UNDECET_, B2_DUODECET_, B2_TREDECET_, B2_QUATTUORDECET_, B2_QUINDECET_, B2_SEXDECET_
+ *   - Code tier names: B2, B2_SECONDARY, B2_TERTIARY, B2_QUARTET, B2_QUINTET, B2_SEXTET, B2_SEPTET, B2_OCTET, B2_NONET, B2_DECTET, B2_UNDECET, B2_DUODECET, B2_TREDECET, B2_QUATTUORDECET, B2_QUINDECET, B2_SEXDECET, GRAPHON
+ *   - Env var prefixes: B2_, B2_SECONDARY_, B2_TERTIARY_, B2_QUARTET_, B2_QUINTA_, B2_SEXTET_, B2_SEPTET_, B2_OCTET_, B2_NONET_, B2_DECTET_, B2_UNDECET_, B2_DUODECET_, B2_TREDECET_, B2_QUATTUORDECET_, B2_QUINDECET_, B2_SEXDECET_, GRAPHON_
+ *   - GRAPHON is the odd one out: it is an S3-compatible tier on Graphon
+ *     Storage (free storage alongside Backblaze). One API key
+ *     (`GRAPHON_API_KEY`, format `gak_<accessKeyId>.<secret>`) is BOTH the
+ *     SigV4 access key ID (the part between `gak_` and `.`) and the secret
+ *     (the whole key). The S3 endpoint is workspace-scoped:
+ *     `https://<GRAPHON_WORKSPACE_ID>.storage.graphon.sh` (or set
+ *     `GRAPHON_ENDPOINT` directly). Region is the fixed signing region
+ *     `us-east-1`; path-style addressing.
  *   - DISTINCTION: B2_QUINTET (code name) vs B2_QUINTA (env var prefix)
  *   - This is the most common gotcha — never confuse the code name with the
  *     environment variable prefix. The code uses the tier name; callers use
@@ -30,6 +38,34 @@ function resolveS3Endpoint(
     return `https://s3.${region}.backblazeb2.com`;
   }
   return endpoint;
+}
+
+/* -------------------------------------------------------------------------
+ * Graphon helpers.
+ *
+ * Graphon Storage speaks S3 with one credential: `GRAPHON_API_KEY` in the
+ * form `gak_<accessKeyId>.<signature>`. The SigV4 access key ID is the
+ * segment between `gak_` and the first `.`; the whole key is the secret.
+ * The S3 endpoint is workspace-scoped.
+ * ------------------------------------------------------------------------- */
+
+function resolveGraphonKeyId(apiKey?: string): string {
+  if (!apiKey) return "";
+  const match = /^gak_([A-Za-z0-9]+)\./.exec(apiKey.trim());
+  return match ? match[1] : "";
+}
+
+function resolveGraphonEndpoint(
+  endpoint?: string,
+  workspaceId?: string,
+): string {
+  if (endpoint) {
+    return endpoint.replace(/\/+$/, "");
+  }
+  if (workspaceId) {
+    return `https://${workspaceId}.storage.graphon.sh`;
+  }
+  return "";
 }
 
 const bucketConfigs: Record<BucketTier, BucketConfig> = {
@@ -260,6 +296,26 @@ const bucketConfigs: Record<BucketTier, BucketConfig> = {
       !!Deno.env.get("B2_SEXDECET_APP_KEY") &&
       !!Deno.env.get("B2_SEXDECET_BUCKET_NAME"),
   },
+  GRAPHON: {
+    tier: "GRAPHON" as const,
+    keyId: resolveGraphonKeyId(Deno.env.get("GRAPHON_API_KEY")),
+    appKey: Deno.env.get("GRAPHON_API_KEY") || "",
+    endpoint: resolveGraphonEndpoint(
+      Deno.env.get("GRAPHON_ENDPOINT"),
+      Deno.env.get("GRAPHON_WORKSPACE_ID"),
+    ),
+    region: Deno.env.get("GRAPHON_REGION") || "us-east-1",
+    bucketName: Deno.env.get("GRAPHON_BUCKET_NAME")!,
+    // A Graphon key is one string: `gak_<accessKeyId>.<secret>`. Require the
+    // parsed access key id (a malformed key yields "") so an invalid key
+    // marks the tier unconfigured instead of presigning broken URLs.
+    isConfigured: !!resolveGraphonKeyId(Deno.env.get("GRAPHON_API_KEY")) &&
+      !!Deno.env.get("GRAPHON_BUCKET_NAME") &&
+      !!resolveGraphonEndpoint(
+        Deno.env.get("GRAPHON_ENDPOINT"),
+        Deno.env.get("GRAPHON_WORKSPACE_ID"),
+      ),
+  },
 };
 
 /* -------------------------------------------------------------------------
@@ -292,6 +348,7 @@ export const BUCKET_Tiers = [
   "B2_QUATTUORDECET",
   "B2_QUINDECET",
   "B2_SEXDECET",
+  "GRAPHON",
 ] as const;
 
 /* -------------------------------------------------------------------------
@@ -339,6 +396,13 @@ export const getConfig = (
     );
   }
   if (!config.isConfigured) {
+    if (tier === "GRAPHON") {
+      throw new Error(
+        `Bucket tier "GRAPHON" is not configured — set GRAPHON_API_KEY ` +
+          `(gak_<accessKeyId>.<secret>), GRAPHON_BUCKET_NAME, and either ` +
+          `GRAPHON_WORKSPACE_ID or GRAPHON_ENDPOINT.`,
+      );
+    }
     throw new Error(
       `Bucket tier "${tier}" is not configured — missing B2_* environment variables. ` +
         `Set the following in Supabase secrets or .env.local:\n` +
