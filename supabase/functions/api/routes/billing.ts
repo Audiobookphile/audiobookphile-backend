@@ -83,7 +83,19 @@ billingRouter.openapi(webhookRoute, async (c: any) => {
   const supabase = c.get("supabase");
   const type = String(event?.type ?? "");
   const obj = event?.data?.object ?? {};
-  const userId = obj?.client_reference_id ?? obj?.metadata?.user_id ?? null;
+  let userId = obj?.client_reference_id ?? obj?.metadata?.user_id ?? null;
+  if (!userId && obj?.customer) {
+    // Subscription/invoice events only carry the customer id — resolve the
+    // owner from what the checkout webhook stored.
+    try {
+      const { data: row } = await c.get("supabase")
+        .from("user_billing")
+        .select("user_id")
+        .eq("stripe_customer_id", obj.customer)
+        .maybeSingle();
+      userId = row?.user_id ?? null;
+    } catch { /* ignore */ }
+  }
   const isActive = [
     "checkout.session.completed",
     "customer.subscription.created",
