@@ -60,10 +60,16 @@ const INDEX_TTL_MS = 60 * 60 * 1000; // 1 hour TTL
  */
 export async function refreshStorageIndex(
   force = false,
+  budgetMs = 20000,
 ): Promise<StorageIndexEntry[]> {
   if (!force && cachedIndex && Date.now() < indexExpiresAt) {
     return cachedIndex;
   }
+  // Hard deadline for the whole listing pass: 17 tiers x pagination ran
+  // sequentially and blew the edge gateway's wall clock (504 every night).
+  // Tiers are now listed in parallel and a slow tier is abandoned once
+  // the budget is spent.
+  const deadline = Date.now() + budgetMs;
 
   const tiers: BucketTier[] = [
     "GRAPHON",
@@ -88,7 +94,7 @@ export async function refreshStorageIndex(
   const configuredTiers = tiers.filter((t) => isTierConfigured(t));
   const entries: StorageIndexEntry[] = [];
 
-  for (const tier of configuredTiers) {
+  const indexTier = async (tier: BucketTier) => {
     try {
       const client = getB2Client(tier);
       const bucket = getConfig(tier).bucketName;
@@ -119,6 +125,7 @@ export async function refreshStorageIndex(
           }
         }
         continuationToken = res.NextContinuationToken;
+        if (Date.now() > deadline) break;
       } while (continuationToken);
     } catch (err: unknown) {
       console.warn(
@@ -126,7 +133,9 @@ export async function refreshStorageIndex(
         err instanceof Error ? err.message : String(err),
       );
     }
-  }
+  };
+
+  await Promise.all(configuredTiers.map((t) => indexTier(t)));
 
   cachedIndex = entries;
   indexExpiresAt = Date.now() + INDEX_TTL_MS;
