@@ -122,10 +122,19 @@ export async function getUserStorageUsage(
   supabase: any,
   userId: string,
 ): Promise<number> {
+  // Prefer the SQL aggregate (one number instead of streaming every item's
+  // audio_files to the edge). Falls back to the in-JS sum if the RPC is
+  // unavailable (older database / test doubles).
+  try {
+    const { data, error } = await supabase.rpc("user_uploaded_bytes", {
+      p_user_id: userId,
+    });
+    if (!error && data != null) return Number(data) || 0;
+  } catch { /* fall through */ }
+
   const { data } = await supabase
     .from("library_items")
-    .select("audio_files")
-    .like("audio_files::text", `%uploads/${userId}/%`);
+    .select("audio_files");
   return sumUserUploadedBytes(data as any, userId);
 }
 
