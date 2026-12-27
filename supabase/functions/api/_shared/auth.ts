@@ -97,6 +97,8 @@ const publicAuthRoutes = new Set([
   "/api/auth/2fa/webauthn/login/verify",
   "/api/2fa/webauthn/login/verify",
   "/api/health", // Health check should be public
+  "/api/billing/webhook",
+  "/billing/webhook",
 ]);
 
 /**

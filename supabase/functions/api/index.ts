@@ -37,6 +37,7 @@ import { notificationsRouter } from "./routes/notifications.ts";
 import { Variables } from "./_shared/types.ts";
 import { ApiError, serviceRoleMiddleware } from "./_shared/errors.ts";
 import { authMiddleware } from "./_shared/auth.ts";
+import { billingRouter } from "./routes/billing.ts";
 import { runContractChecks } from "./_shared/contracts.ts";
 import { HealthResponseSchema } from "./_shared/openapi.ts";
 import { mountRouter } from "./_shared/router.ts";
@@ -480,6 +481,7 @@ mountRouter(app, "/api/admin-analytics", adminRouter);
 mountRouter(app, "/api/ai", aiRouter);
 mountRouter(app, "/api", feedsRouter);
 mountRouter(app, "/api", notificationsRouter);
+mountRouter(app, "/api/billing", billingRouter);
 
 const chapterAiRouter = new Hono<{ Variables: Variables }>();
 chapterAiRouter.post("/chapter-ai", handleChapterAI);
