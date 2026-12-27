@@ -12,6 +12,7 @@ import { sanitizeSearchToken } from "../_shared/validation.ts";
 
 export const librariesRouter = createOpenApiRouter();
 
+import { collapseMultiPartItems } from "../multiPartGrouping.ts";
 import {
   FULL_ITEM_SELECT,
   libraryItemsCache,
@@ -722,7 +723,11 @@ librariesRouter.openapi(libraryItemsRoute, async (c) => {
   const sortParam = (queryParams.get("sort") || "addedAt").toLowerCase();
   const isDesc = queryParams.get("desc") === "1" ||
     queryParams.get("desc") === "true";
-  const isFetchAll = limit === 0;
+  // Collapsing multi-part siblings into one card needs the whole list to
+  // group on, so the read becomes an unpaginated one and the page slice is
+  // applied to the collapsed result below.
+  const wantsCollapse = queryParams.get("collapseseries") === "1";
+  const isFetchAll = limit === 0 || wantsCollapse;
   const offset = isFetchAll ? 0 : page * limit;
 
   const { column: dbSortField } = parseSortParams(sortParam, isDesc);
@@ -752,7 +757,7 @@ librariesRouter.openapi(libraryItemsRoute, async (c) => {
     const cacheKey =
       `${libraryId}-${dbSortField}-${isDesc}-${limit}-${page}-${search}-${authorId}-${seriesId}-${
         includeFiles ? "f" : "l"
-      }`;
+      }${wantsCollapse ? "-collapsed" : ""}`;
     let items: any[] = [];
     let count: number | null = 0;
     const cached = libraryItemsCache.get(cacheKey);
@@ -916,9 +921,25 @@ librariesRouter.openapi(libraryItemsRoute, async (c) => {
     const safeLimit = limit > 0 ? limit : 0;
     const safePage = limit > 0 ? Math.floor(offset / limit) : page;
 
+    // collapseseries=1: fold multi-part siblings (disc/vol/part/series) into
+    // one representative card carrying the parts list, then paginate the
+    // collapsed list so `total` matches what the client renders.
+    let resultItems: any[] = mappedItems;
+    let resultTotal: number = count || 0;
+    if (wantsCollapse) {
+      const collapsed = collapseMultiPartItems(mappedItems) as any[];
+      resultTotal = collapsed.length;
+      resultItems = limit > 0
+        ? collapsed.slice(
+          safePage * safeLimit,
+          safePage * safeLimit + safeLimit,
+        )
+        : collapsed;
+    }
+
     const response = {
-      results: mappedItems,
-      total: count || 0,
+      results: resultItems,
+      total: resultTotal,
       limit: safeLimit,
       page: safePage,
       sortBy: sortParam,
