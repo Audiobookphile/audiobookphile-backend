@@ -29,6 +29,11 @@ import {
   resolveAudioMediaInfo,
 } from "../_shared/domain/playback.ts";
 import { dispatchLibraryNotification } from "./notifications.ts";
+import {
+  assertUploadFitsQuota,
+  getUserStorageUsage,
+  StorageQuotaExceededError,
+} from "../../_shared/userStorageQuota.ts";
 
 // ===== Zod schemas for /upload/finalize =====
 const UploadCheckSchema = z.object({
@@ -766,6 +771,35 @@ export async function executeFinalize(
   );
 
   const validFiles = files || [];
+
+  // Per-user quota: every user gets 1 GB of free storage; beyond that the
+  // upload is gated by the paid plan. Checked here because finalize is the
+  // first point that knows the real byte size of what was uploaded.
+  if (validFiles.length > 0) {
+    const incomingBytes = validFiles.reduce(
+      (sum: number, f: any) => sum + Math.max(0, Number(f.size) || 0),
+      0,
+    );
+    if (incomingBytes > 0) {
+      try {
+        const usedBytes = await getUserStorageUsage(supabase, user.id);
+        assertUploadFitsQuota(usedBytes, incomingBytes);
+      } catch (e) {
+        if (e instanceof StorageQuotaExceededError) {
+          return {
+            status: 402,
+            json: {
+              error: e.message,
+              code: e.code,
+              quota: e.snapshot,
+            },
+          };
+        }
+        // A usage lookup failure must not block an otherwise valid upload.
+      }
+    }
+  }
+
   if (!bookId && !title) {
     return { status: 400, json: { error: "Missing title or bookId fields" } };
   }
