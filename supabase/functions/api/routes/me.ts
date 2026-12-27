@@ -1,4 +1,5 @@
 import { buildUserPayload } from "../_shared/payloads.ts";
+import { getUserStorageSnapshot } from "../../_shared/userStorageQuota.ts";
 import { createOpenApiRouter, z } from "../_shared/openapi.ts";
 
 export const meRouter = createOpenApiRouter();
@@ -359,5 +360,44 @@ meRouter.openapi(meContinueSeriesRoute, async (c: any) => {
   } catch (err: any) {
     console.error("[me] continue-series failed:", err);
     return c.json({ error: "Failed to fetch continue-series" }, 500);
+  }
+});
+
+const meStorageRoute = {
+  method: "get" as const,
+  path: "/storage",
+  tags: ["me"],
+  responses: {
+    200: {
+      description: "Per-user storage usage vs the 1 GB free allowance",
+      content: {
+        "application/json": {
+          schema: z.object({
+            usedBytes: z.number(),
+            quotaBytes: z.number(),
+            remainingBytes: z.number(),
+            usedRatio: z.number(),
+            isOver: z.boolean(),
+          }),
+        },
+      },
+    },
+    500: {
+      description: "Storage snapshot failure",
+      content: { "application/json": { schema: ServerErrorSchema } },
+    },
+  },
+};
+
+meRouter.openapi(meStorageRoute, async (c: any) => {
+  const user = c.get("user");
+  const supabase = c.get("supabase");
+  if (!user?.id) return c.json({ error: "Not authorized" }, 401);
+  try {
+    const snapshot = await getUserStorageSnapshot(supabase, user.id);
+    return c.json(snapshot, 200);
+  } catch (err: any) {
+    console.error("[me] storage snapshot failed:", err);
+    return c.json({ error: "Failed to compute storage usage" }, 500);
   }
 });
