@@ -136,6 +136,9 @@ export async function createStripeCheckout(params: {
   form.set("line_items[0][price]", params.priceId);
   form.set("line_items[0][quantity]", "1");
   form.set("client_reference_id", params.userId);
+  // Carry the user id onto the subscription too: subscription.* webhooks have
+  // no client_reference_id, only the subscription object.
+  form.set("subscription_data[metadata][user_id]", params.userId);
   form.set("success_url", params.successUrl);
   form.set("cancel_url", params.cancelUrl);
   if (params.email) form.set("customer_email", params.email);
