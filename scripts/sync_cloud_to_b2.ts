@@ -270,6 +270,26 @@ async function discoverBookDirs(
   return out;
 }
 
+function safeTrackName(name: string): string {
+  return name.replace(/~/g, "-").replace(/[^A-Za-z0-9 ._\-]/g, "_");
+}
+
+/** True when an item already holds exactly the given set of track filenames. */
+function hasExactTrackSet(
+  item: { audio_files: unknown },
+  names: Set<string>,
+): boolean {
+  const af = Array.isArray(item.audio_files)
+    ? item.audio_files as AfEntry[]
+    : [];
+  const have = new Set(
+    af.map((e) => String(e?.metadata?.filename ?? "")).filter(Boolean),
+  );
+  if (have.size !== names.size) return false;
+  for (const n of names) if (!have.has(n)) return false;
+  return true;
+}
+
 async function walkAudio(dir: string): Promise<AudioFile[]> {
   const out: AudioFile[] = [];
   const seen = new Set<string>();
@@ -612,10 +632,21 @@ for (const folder of folders) {
   let itemTitle = "";
   let existingItem: typeof items[number] | null = null;
 
-  if (match.item) {
-    existingItem = items.find((it) => it.id === match.item!.id) ?? null;
-    itemId = match.item.id;
-    itemTitle = match.item.title;
+  let resolvedMatch = match.item;
+  if (!resolvedMatch) {
+    const names = new Set(files.map((f) => safeTrackName(f.name)));
+    resolvedMatch = items.find((it) => hasExactTrackSet(it, names)) ?? null;
+    if (resolvedMatch) {
+      console.log(
+        `~ ambiguous folder "${folder.name}" -> exact track set matches "${resolvedMatch.title}"`,
+      );
+    }
+  }
+
+  if (resolvedMatch) {
+    existingItem = items.find((it) => it.id === resolvedMatch!.id) ?? null;
+    itemId = resolvedMatch.id;
+    itemTitle = resolvedMatch.title;
   } else if (!NO_CREATE) {
     const parsed = parseFolderName(folder.name);
     itemId = crypto.randomUUID();
@@ -631,12 +662,25 @@ for (const folder of folders) {
     ? (existingItem.audio_files as AfEntry[])
     : [];
   const firstPath = String(existingFiles[0]?.metadata?.path ?? "");
-  const isHealthy = firstPath.startsWith("b2-") ||
-    firstPath.startsWith("supabase://");
+  // Any scheme the storage router understands counts as a healthy pointer.
+  // `b2://` (primary) and `graphon://` were missing from this list, so items
+  // stored there looked "unhealthy" and were re-uploaded on every run.
+  const isHealthy = /^(b2-|b2:|graphon:|supabase:)/.test(firstPath);
+
+  // A folder that matches an item already holding MORE tracks is a single
+  // disc/volume of a multi-disc collection (e.g. "Ulysses Disc 03" -> the
+  // 193-track "Ulysses"). Rewriting the item with this folder's 18 tracks
+  // would destroy the collection, so leave the item alone.
+  if (existingItem && existingFiles.length > files.length) {
+    console.log(
+      `~ skip "${itemTitle}": item has ${existingFiles.length} tracks, folder "${folder.name}" has ${files.length} (multi-disc collection)`,
+    );
+    skippedCount++;
+    continue;
+  }
 
   if (
-    existingItem && isHealthy && existingFiles.length === files.length &&
-    match.item
+    existingItem && isHealthy && existingFiles.length === files.length
   ) {
     console.log(`✓ already synced: "${itemTitle}" (${files.length} tracks)`);
     skippedCount++;
@@ -664,10 +708,7 @@ for (const folder of folders) {
     while (cursor < files.length) {
       const idx = cursor++;
       const file = files[idx];
-      const safeName = file.name.replace(/~/g, "-").replace(
-        /[^A-Za-z0-9 ._\-]/g,
-        "_",
-      );
+      const safeName = safeTrackName(file.name);
       const b2Key = `${itemId}/${safeName}`;
       const ext = safeName.split(".").pop()!.toLowerCase();
       const ct = contentTypeFor(ext);
