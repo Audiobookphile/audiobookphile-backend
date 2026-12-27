@@ -23,9 +23,13 @@
 
 import { createClient } from "@supabase/supabase-js";
 import {
+  AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
+  CreateMultipartUploadCommand,
   HeadObjectCommand,
   PutObjectCommand,
   S3Client,
+  UploadPartCommand,
 } from "@aws-sdk/client-s3";
 import { parseFile } from "music-metadata";
 import {
@@ -162,25 +166,34 @@ const AUDIO_EXT = [
   ".opus",
 ];
 const COVER_EXT = [".jpg", ".jpeg", ".png", ".webp"];
-const CONCURRENCY = 4;
+const CONCURRENCY = Math.max(
+  1,
+  Number(Deno.env.get("SYNC_CONCURRENCY") ?? "4"),
+);
 
 const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 async function b2HeadSize(
   key: string,
 ): Promise<{ size: number; tier: TierRuntime } | null> {
-  for (const t of allTiers) {
-    if (t.exhausted) continue;
+  // Probe every tier CONCURRENTLY and take the first hit. Sequentially this
+  // cost one round-trip per tier (up to 17) on every resume check, which
+  // dominated the sync wall-clock; parallel probing costs one round-trip.
+  const active = allTiers.filter((t) => !t.exhausted);
+  const probes = active.map(async (t) => {
     try {
       const out = await t.client.send(
         new HeadObjectCommand({ Bucket: t.bucket, Key: key }),
       );
       return { size: Number(out.ContentLength ?? 0), tier: t };
     } catch {
-      // Not on this tier — probe the next one in the pool.
+      return null;
     }
-  }
-  return null;
+  });
+  const results = await Promise.all(probes);
+  return results.find(
+    (r): r is { size: number; tier: TierRuntime } => r !== null,
+  ) ?? null;
 }
 
 interface AudioFile {
@@ -395,6 +408,85 @@ interface AfEntry {
   [key: string]: unknown;
 }
 
+// S3 gateways (Graphon in particular) reject a single PutObject above a few
+// hundred MB with an HTML error page (which surfaces as an XML parse error).
+// Anything above this threshold goes through a multipart upload in 8 MB parts,
+// streamed from disk so a 2 GB m4b never has to fit in memory.
+const MULTIPART_THRESHOLD = 90 * 1024 * 1024;
+const MULTIPART_PART_SIZE = 8 * 1024 * 1024;
+
+async function uploadMultipart(
+  t: TierRuntime,
+  localPath: string,
+  key: string,
+  contentType: string,
+  size: number,
+): Promise<void> {
+  const created = await t.client.send(
+    new CreateMultipartUploadCommand({
+      Bucket: t.bucket,
+      Key: key,
+      ContentType: contentType,
+    }),
+  );
+  const uploadId = created.UploadId;
+  if (!uploadId) throw new Error("CreateMultipartUpload returned no UploadId");
+  const parts: Array<{ ETag?: string; PartNumber: number }> = [];
+  const file = await Deno.open(localPath, { read: true });
+  try {
+    let partNumber = 1;
+    let remaining = size;
+    while (remaining > 0) {
+      const want = Math.min(MULTIPART_PART_SIZE, remaining);
+      const buf = new Uint8Array(want);
+      let filled = 0;
+      while (filled < want) {
+        const n = await file.read(buf.subarray(filled));
+        if (n === null) break;
+        filled += n;
+      }
+      const chunk = filled === want ? buf : buf.subarray(0, filled);
+      const out = await t.client.send(
+        new UploadPartCommand({
+          Bucket: t.bucket,
+          Key: key,
+          UploadId: uploadId,
+          PartNumber: partNumber,
+          Body: chunk,
+          ContentLength: chunk.byteLength,
+        }),
+      );
+      parts.push({ ETag: out.ETag, PartNumber: partNumber });
+      partNumber++;
+      remaining -= filled;
+      if (filled === 0) break;
+    }
+    await t.client.send(
+      new CompleteMultipartUploadCommand({
+        Bucket: t.bucket,
+        Key: key,
+        UploadId: uploadId,
+        MultipartUpload: { Parts: parts },
+      }),
+    );
+  } catch (err) {
+    try {
+      await t.client.send(
+        new AbortMultipartUploadCommand({
+          Bucket: t.bucket,
+          Key: key,
+          UploadId: uploadId,
+        }),
+      );
+    } catch { /* best effort */ }
+    throw err;
+  } finally {
+    try {
+      file.close();
+    } catch { /* already closed */ }
+  }
+}
+
 async function uploadFile(
   localPath: string,
   key: string,
@@ -414,19 +506,23 @@ async function uploadFile(
   while (attempt <= 4) {
     const t = tierOf();
     try {
-      // The SDK's Deno path needs a concrete body (streams trip its
-      // checksum/length handling and fail as non-retryable). Audio files are
-      // bounded in size, so a buffer is the reliable choice here.
-      const body = await Deno.readFile(localPath);
-      await t.client.send(
-        new PutObjectCommand({
-          Bucket: t.bucket,
-          Key: key,
-          Body: body,
-          ContentLength: body.byteLength,
-          ContentType: contentType,
-        }),
-      );
+      if (size > MULTIPART_THRESHOLD) {
+        await uploadMultipart(t, localPath, key, contentType, size);
+      } else {
+        // The SDK's Deno path needs a concrete body (streams trip its
+        // checksum/length handling and fail as non-retryable). Small audio
+        // files are bounded in size, so a buffer is the reliable choice here.
+        const body = await Deno.readFile(localPath);
+        await t.client.send(
+          new PutObjectCommand({
+            Bucket: t.bucket,
+            Key: key,
+            Body: body,
+            ContentLength: body.byteLength,
+            ContentType: contentType,
+          }),
+        );
+      }
       return { uploaded: true, skipped: false, tier: t };
     } catch (err) {
       if (isCapExceeded(err)) {
