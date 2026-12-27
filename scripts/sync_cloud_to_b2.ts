@@ -175,7 +175,20 @@ const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 async function b2HeadSize(
   key: string,
+  preferred?: TierRuntime,
 ): Promise<{ size: number; tier: TierRuntime } | null> {
+  // Fast path: the item's recorded storage path already names the tier this
+  // object lives on. Probing that tier first costs ONE Class-B transaction
+  // instead of fanning out to all 17 tiers (which is how a sync burned
+  // through the daily Backblaze caps).
+  if (preferred && !preferred.exhausted) {
+    try {
+      const out = await preferred.client.send(
+        new HeadObjectCommand({ Bucket: preferred.bucket, Key: key }),
+      );
+      return { size: Number(out.ContentLength ?? 0), tier: preferred };
+    } catch { /* fall through to the full probe */ }
+  }
   // Probe every tier CONCURRENTLY and take the first hit. Sequentially this
   // cost one round-trip per tier (up to 17) on every resume check, which
   // dominated the sync wall-clock; parallel probing costs one round-trip.
@@ -513,9 +526,10 @@ async function uploadFile(
   size: number,
   contentType: string,
   apply: boolean,
+  preferred?: TierRuntime,
 ): Promise<{ uploaded: boolean; skipped: boolean; tier: TierRuntime }> {
   // Resume: if any tier already holds this object at the right size, reuse it.
-  const existing = await b2HeadSize(key);
+  const existing = await b2HeadSize(key, preferred);
   if (existing && existing.size === size) {
     return { uploaded: false, skipped: true, tier: existing.tier };
   }
@@ -687,6 +701,17 @@ for (const folder of folders) {
     continue;
   }
 
+  // Which tier each known track lives on (from its stored prefix) — lets the
+  // resume check probe that one tier instead of every configured tier.
+  const tierBySafeName = new Map<string, TierRuntime>();
+  for (const ef of existingFiles) {
+    const p = String(ef?.metadata?.path ?? "");
+    const scheme = p.split("://")[0] + "://";
+    const t = allTiers.find((cand) => cand.prefix === scheme);
+    const nm = String(ef?.metadata?.filename ?? "");
+    if (t && nm) tierBySafeName.set(nm, t);
+  }
+
   const label = existingItem ? `UPDATE "${itemTitle}"` : `NEW "${itemTitle}"`;
   console.log(`\n${label} — ${files.length} file(s), folder "${folder.name}"`);
 
@@ -714,7 +739,14 @@ for (const folder of folders) {
       const ct = contentTypeFor(ext);
       const duration = APPLY ? await readDuration(file.path, ct) : 0;
       try {
-        const res = await uploadFile(file.path, b2Key, file.size, ct, APPLY);
+        const res = await uploadFile(
+          file.path,
+          b2Key,
+          file.size,
+          ct,
+          APPLY,
+          tierBySafeName.get(safeName),
+        );
         if (res.uploaded) {
           uploadedCount++;
           transferredBytes += file.size;
