@@ -34,6 +34,7 @@ import {
   getUserStorageUsage,
   StorageQuotaExceededError,
 } from "../../_shared/userStorageQuota.ts";
+import { getUserQuotaBytes } from "../../_shared/billing.ts";
 
 // ===== Zod schemas for /upload/finalize =====
 const UploadCheckSchema = z.object({
@@ -783,7 +784,12 @@ export async function executeFinalize(
     if (incomingBytes > 0) {
       try {
         const usedBytes = await getUserStorageUsage(supabase, user.id);
-        assertUploadFitsQuota(usedBytes, incomingBytes);
+        const paidQuota = await getUserQuotaBytes(supabase, user.id);
+        assertUploadFitsQuota(
+          usedBytes,
+          incomingBytes,
+          paidQuota > 0 ? paidQuota : undefined,
+        );
       } catch (e) {
         if (e instanceof StorageQuotaExceededError) {
           return {

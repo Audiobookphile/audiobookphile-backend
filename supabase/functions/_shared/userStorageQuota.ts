@@ -11,6 +11,7 @@
  * with what is actually stored.
  */
 import { isWithinUploadScope, stripStorageScheme } from "./uploadScope.ts";
+import { getUserQuotaBytes } from "./billing.ts";
 
 /** Free allowance per user: 1 GiB of audio storage. */
 export const FREE_USER_STORAGE_BYTES = 1024 * 1024 * 1024;
@@ -134,7 +135,10 @@ export async function getUserStorageSnapshot(
   userId: string,
 ): Promise<UserStorageSnapshot> {
   const used = await getUserStorageUsage(supabase, userId);
-  const d = evaluateUserStorageQuota(used, 0);
+  // Paid plans raise the quota (see billing.ts); 0 = no paid plan → free 1 GiB.
+  const paidQuota = await getUserQuotaBytes(supabase, userId);
+  const quota = paidQuota > 0 ? paidQuota : FREE_USER_STORAGE_BYTES;
+  const d = evaluateUserStorageQuota(used, 0, quota);
   return {
     usedBytes: d.usedBytes,
     quotaBytes: d.quotaBytes,
