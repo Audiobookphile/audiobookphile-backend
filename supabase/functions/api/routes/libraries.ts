@@ -760,7 +760,9 @@ librariesRouter.openapi(libraryItemsRoute, async (c) => {
       }${wantsCollapse ? "-collapsed" : ""}`;
     let items: any[] = [];
     let count: number | null = 0;
-    const cached = libraryItemsCache.get(cacheKey);
+    // The collapsed (All tab) total must be real-time: the count is derived
+    // from the DB rows, so never serve it from the in-memory cache.
+    const cached = wantsCollapse ? null : libraryItemsCache.get(cacheKey);
 
     if (cached) {
       items = cached.items as any[];
