@@ -103,6 +103,67 @@ function _formatCoverPath(
   return `/api/items/${itemId}/cover`;
 }
 
+/**
+ * camelCase library setting → the snake_case key stored in `libraries.settings`.
+ * Kept in sync with the web's `mapLibrarySettings` reader.
+ */
+export const LIBRARY_SETTING_KEY_ALIASES: Record<string, string> = {
+  coverAspectRatio: "cover_aspect_ratio",
+  disableWatcher: "disable_watcher",
+  skipMatchingMediaWithAsin: "skip_matching_media_with_asin",
+  skipMatchingMediaWithIsbn: "skip_matching_media_with_isbn",
+  autoScanCronExpression: "auto_scan_cron_expression",
+  audiobooksOnly: "audiobooks_only",
+  hideSingleBookSeries: "hide_single_book_series",
+  onlyShowLaterBooksInContinueSeries:
+    "only_show_later_books_in_continue_series",
+  metadataPrecedence: "metadata_precedence",
+  markAsFinishedTimeRemaining: "mark_as_finished_time_remaining",
+  markAsFinishedPercentComplete: "mark_as_finished_percent_complete",
+  podcastSearchRegion: "podcast_search_region",
+  epubsAllowScriptedContent: "epubs_allow_scripted_content",
+};
+
+/**
+ * Mobile-facing library settings: every stored key is passed through (so no
+ * setting is silently dropped), with the known keys normalised to camelCase
+ * and the five legacy defaults preserved exactly.
+ */
+export function mapLibrarySettingsForMobile(
+  raw: unknown,
+): Record<string, unknown> {
+  const s = (raw && typeof raw === "object" ? raw : {}) as Record<
+    string,
+    unknown
+  >;
+  const pick = (camel: string, snake: string): unknown =>
+    s[camel] !== undefined ? s[camel] : s[snake];
+
+  const out: Record<string, unknown> = { ...s };
+  for (const [camel, snake] of Object.entries(LIBRARY_SETTING_KEY_ALIASES)) {
+    const value = pick(camel, snake);
+    if (value !== undefined) out[camel] = value;
+  }
+  out.coverAspectRatio = Number(
+    pick("coverAspectRatio", "cover_aspect_ratio") ?? 1,
+  );
+  out.disableWatcher = Boolean(
+    pick("disableWatcher", "disable_watcher") ?? false,
+  );
+  out.skipMatchingMediaWithAsin = Boolean(
+    pick("skipMatchingMediaWithAsin", "skip_matching_media_with_asin") ??
+      false,
+  );
+  out.skipMatchingMediaWithIsbn = Boolean(
+    pick("skipMatchingMediaWithIsbn", "skip_matching_media_with_isbn") ??
+      false,
+  );
+  out.autoScanCronExpression =
+    String(pick("autoScanCronExpression", "auto_scan_cron_expression") ?? "") ||
+    null;
+  return out;
+}
+
 export function mapLibraryForMobile(lib: LibraryWithFolders): MobileLibrary {
   // ⚠️  SYNC WARNING: This mapper is duplicated in the web layer at
   //   audiobookphile-web/src/shared/utils/mobileMappers.ts → mapLibraryForMobile
@@ -114,34 +175,9 @@ export function mapLibraryForMobile(lib: LibraryWithFolders): MobileLibrary {
     icon: lib.icon || "bookshelf",
     mediaType: lib.media_type || "book",
     provider: lib.provider || "local",
-    settings: {
-      coverAspectRatio: Number(
-        (lib.settings as Record<string, unknown>)?.coverAspectRatio ??
-          (lib.settings as Record<string, unknown>)?.cover_aspect_ratio ?? 1,
-      ),
-      disableWatcher: Boolean(
-        (lib.settings as Record<string, unknown>)?.disableWatcher ??
-          (lib.settings as Record<string, unknown>)?.disable_watcher ?? false,
-      ),
-      skipMatchingMediaWithAsin: Boolean(
-        (lib.settings as Record<string, unknown>)?.skipMatchingMediaWithAsin ??
-          (lib.settings as Record<string, unknown>)
-            ?.skip_matching_media_with_asin ??
-          false,
-      ),
-      skipMatchingMediaWithIsbn: Boolean(
-        (lib.settings as Record<string, unknown>)?.skipMatchingMediaWithIsbn ??
-          (lib.settings as Record<string, unknown>)
-            ?.skip_matching_media_with_isbn ??
-          false,
-      ),
-      autoScanCronExpression: String(
-        (lib.settings as Record<string, unknown>)?.autoScanCronExpression ??
-          (lib.settings as Record<string, unknown>)
-            ?.auto_scan_cron_expression ??
-          "",
-      ) || null,
-    },
+    settings: mapLibrarySettingsForMobile(
+      lib.settings,
+    ) as MobileLibrary["settings"],
     folders: lib.library_folders?.map((f: LibraryFolderRow) => ({
       id: f.id,
       fullPath: f.path || "",
