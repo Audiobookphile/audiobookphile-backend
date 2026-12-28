@@ -155,3 +155,44 @@ export function parseSortParams(
 
   return { column, ascending: !sortDesc };
 }
+
+/* =========================================================================
+ * Library folder sync
+ * ========================================================================= */
+
+export interface FolderSyncPlan {
+  insert: { path: string }[];
+  update: { id: string; path: string }[];
+  remove: string[];
+}
+
+/**
+ * Diff the folders the client sent against the stored rows.
+ * - an incoming entry with a known id updates its path (when changed),
+ * - an incoming entry without a known id is inserted,
+ * - stored rows absent from the incoming list are removed.
+ */
+export function planLibraryFolderSync(
+  existing: Array<{ id: string; path: string | null }>,
+  incoming: Array<{ id?: string; fullPath?: string; path?: string }>,
+): FolderSyncPlan {
+  const existingById = new Map(existing.map((f) => [f.id, f]));
+  const keep = new Set<string>();
+  const update: { id: string; path: string }[] = [];
+  const insert: { path: string }[] = [];
+
+  for (const folder of incoming) {
+    const path = String(folder.fullPath ?? folder.path ?? "");
+    if (folder.id && existingById.has(folder.id)) {
+      keep.add(folder.id);
+      if ((existingById.get(folder.id)?.path ?? "") !== path) {
+        update.push({ id: folder.id, path });
+      }
+    } else if (path) {
+      insert.push({ path });
+    }
+  }
+
+  const remove = existing.filter((f) => !keep.has(f.id)).map((f) => f.id);
+  return { insert, update, remove };
+}

@@ -20,6 +20,7 @@ import {
   type LibraryWithFolders,
   LIST_ITEM_SELECT,
   parseSortParams,
+  planLibraryFolderSync,
 } from "../_shared/domain/libraries.ts";
 
 // =========================
@@ -704,14 +705,29 @@ librariesRouter.openapi(libraryUpdateRoute, async (c) => {
   if (error) throw error;
 
   if (body.folders) {
-    await supabase.from("library_folders").delete().eq("library_id", libraryId);
-    if (body.folders.length > 0) {
-      const folders = body.folders.map((f: Record<string, unknown>) => ({
-        id: String(f.id || crypto.randomUUID()),
-        library_id: libraryId,
-        path: String(f.fullPath || f.path || f.id),
-      }));
-      await supabase.from("library_folders").insert(folders);
+    const { data: existingFolders } = await supabase
+      .from("library_folders")
+      .select("id, path")
+      .eq("library_id", libraryId);
+    const plan = planLibraryFolderSync(
+      (existingFolders ?? []) as Array<{ id: string; path: string | null }>,
+      body.folders as Array<{ id?: string; fullPath?: string; path?: string }>,
+    );
+    if (plan.remove.length > 0) {
+      await supabase.from("library_folders").delete().in("id", plan.remove);
+    }
+    for (const folder of plan.update) {
+      await supabase.from("library_folders").update({ path: folder.path })
+        .eq("id", folder.id);
+    }
+    if (plan.insert.length > 0) {
+      await supabase.from("library_folders").insert(
+        plan.insert.map((f) => ({
+          id: crypto.randomUUID(),
+          library_id: libraryId,
+          path: f.path,
+        })),
+      );
     }
   }
 
