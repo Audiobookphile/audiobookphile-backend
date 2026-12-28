@@ -726,7 +726,9 @@ librariesRouter.openapi(libraryItemsRoute, async (c) => {
   // Collapsing multi-part siblings into one card needs the whole list to
   // group on, so the read becomes an unpaginated one and the page slice is
   // applied to the collapsed result below.
-  const wantsCollapse = queryParams.get("collapseseries") === "1";
+  // Multi-part collapsing is the default shelf view (the client ships with
+  // collapseSeries on); opt out with collapseseries=0.
+  const wantsCollapse = queryParams.get("collapseseries") !== "0";
   const isFetchAll = limit === 0 || wantsCollapse;
   const offset = isFetchAll ? 0 : page * limit;
 
