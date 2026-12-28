@@ -58,3 +58,50 @@ Deno.test("verifyStripeSignature rejects an old timestamp (replay)", async () =>
     false,
   );
 });
+
+// ── Stripe event → billing state (paywall source of truth) ──────────────────
+import {
+  billingStateFromEvent,
+  PAID_STORAGE_BYTES,
+} from "../_shared/billing.ts";
+
+Deno.test("billingStateFromEvent activates on checkout.session.completed", () => {
+  const s = billingStateFromEvent("checkout.session.completed", {});
+  assertEquals(s, {
+    active: true,
+    status: "active",
+    quotaBytes: PAID_STORAGE_BYTES,
+  });
+});
+
+Deno.test("billingStateFromEvent keeps the paid quota while a subscription is active", () => {
+  const s = billingStateFromEvent("customer.subscription.updated", {
+    status: "active",
+  });
+  assertEquals(s?.active, true);
+  assertEquals(s?.quotaBytes, PAID_STORAGE_BYTES);
+});
+
+Deno.test("billingStateFromEvent drops the paid quota for past_due / unpaid / incomplete", () => {
+  for (
+    const status of ["past_due", "unpaid", "incomplete", "incomplete_expired"]
+  ) {
+    const s = billingStateFromEvent("customer.subscription.updated", {
+      status,
+    });
+    assertEquals(s?.active, false, status);
+    assertEquals(s?.quotaBytes, null, status);
+    assertEquals(s?.status, status);
+  }
+});
+
+Deno.test("billingStateFromEvent drops the paid quota on cancellation", () => {
+  const s = billingStateFromEvent("customer.subscription.deleted", {
+    status: "canceled",
+  });
+  assertEquals(s, { active: false, status: "canceled", quotaBytes: null });
+});
+
+Deno.test("billingStateFromEvent ignores unrelated events", () => {
+  assertEquals(billingStateFromEvent("product.created", {}), null);
+});

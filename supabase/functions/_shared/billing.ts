@@ -13,6 +13,57 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@^2.119.0";
 /** Storage granted by the paid plan (the "cheap" tier): 100 GiB. */
 export const PAID_STORAGE_BYTES = 100 * 1024 * 1024 * 1024;
 
+/** Subscription statuses that keep the paid storage quota active. */
+export const ACTIVE_SUBSCRIPTION_STATUSES = ["active", "trialing"];
+
+export interface BillingState {
+  /** Whether the paid storage quota applies. */
+  active: boolean;
+  /** Value stored in `user_billing.subscription_status`. */
+  status: string;
+  /** Quota to store (null = fall back to the free 1 GiB). */
+  quotaBytes: number | null;
+}
+
+/**
+ * Map a Stripe event to the user's billing state.
+ *
+ * Only `customer.subscription.*` events carry an authoritative `status`, so
+ * `past_due` / `unpaid` / `incomplete` drop the paid quota instead of being
+ * treated as active. `checkout.session.completed` means the subscription was
+ * just paid for, so it activates the plan.
+ */
+export function billingStateFromEvent(
+  type: string,
+  object: Record<string, unknown>,
+): BillingState | null {
+  if (type === "checkout.session.completed") {
+    return { active: true, status: "active", quotaBytes: PAID_STORAGE_BYTES };
+  }
+  if (type === "customer.subscription.created") {
+    const stripeStatus = String(object?.status ?? "active");
+    const active = ACTIVE_SUBSCRIPTION_STATUSES.includes(stripeStatus);
+    return {
+      active,
+      status: active ? "active" : stripeStatus,
+      quotaBytes: active ? PAID_STORAGE_BYTES : null,
+    };
+  }
+  if (type === "customer.subscription.updated") {
+    const stripeStatus = String(object?.status ?? "active");
+    const active = ACTIVE_SUBSCRIPTION_STATUSES.includes(stripeStatus);
+    return {
+      active,
+      status: active ? "active" : stripeStatus,
+      quotaBytes: active ? PAID_STORAGE_BYTES : null,
+    };
+  }
+  if (type === "customer.subscription.deleted") {
+    return { active: false, status: "canceled", quotaBytes: null };
+  }
+  return null;
+}
+
 export interface UserBillingRow {
   user_id: string;
   stripe_customer_id: string | null;
@@ -144,6 +195,41 @@ export async function createStripeCheckout(params: {
   if (params.email) form.set("customer_email", params.email);
 
   const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${params.secretKey}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: form.toString(),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return {
+      url: null,
+      id: null,
+      error: String(
+        (body as { error?: { message?: string } })?.error?.message ??
+          `Stripe ${res.status}`,
+      ),
+    };
+  }
+  return {
+    url: String((body as { url?: string }).url ?? ""),
+    id: String((body as { id?: string }).id ?? ""),
+  };
+}
+
+/** Create a Stripe Billing Portal session so a subscriber can manage/cancel. */
+export async function createStripePortalSession(params: {
+  secretKey: string;
+  customerId: string;
+  returnUrl: string;
+}): Promise<StripeCheckoutResult> {
+  const form = new URLSearchParams();
+  form.set("customer", params.customerId);
+  form.set("return_url", params.returnUrl);
+
+  const res = await fetch("https://api.stripe.com/v1/billing_portal/sessions", {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${params.secretKey}`,
