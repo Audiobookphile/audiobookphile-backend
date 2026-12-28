@@ -919,7 +919,11 @@ librariesRouter.openapi(libraryItemsRoute, async (c) => {
     );
 
     const safeLimit = limit > 0 ? limit : 0;
-    const safePage = limit > 0 ? Math.floor(offset / limit) : page;
+    // With collapseseries=1 the read is unpaginated (offset is 0), so the
+    // requested page number — not the offset — drives the collapsed slice.
+    const safePage = limit > 0
+      ? (wantsCollapse ? page : Math.floor(offset / limit))
+      : page;
 
     // collapseseries=1: fold multi-part siblings (disc/vol/part/series) into
     // one representative card carrying the parts list, then paginate the
