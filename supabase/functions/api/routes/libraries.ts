@@ -760,7 +760,9 @@ librariesRouter.openapi(libraryItemsRoute, async (c) => {
       }${wantsCollapse ? "-collapsed" : ""}`;
     let items: any[] = [];
     let count: number | null = 0;
-    const cached = libraryItemsCache.get(cacheKey);
+    // The collapsed (All tab) total must be real-time: the count is derived
+    // from the DB rows, so never serve it from the in-memory cache.
+    const cached = wantsCollapse ? null : libraryItemsCache.get(cacheKey);
 
     if (cached) {
       items = cached.items as any[];
@@ -919,7 +921,11 @@ librariesRouter.openapi(libraryItemsRoute, async (c) => {
     );
 
     const safeLimit = limit > 0 ? limit : 0;
-    const safePage = limit > 0 ? Math.floor(offset / limit) : page;
+    // With collapseseries=1 the read is unpaginated (offset is 0), so the
+    // requested page number — not the offset — drives the collapsed slice.
+    const safePage = limit > 0
+      ? (wantsCollapse ? page : Math.floor(offset / limit))
+      : page;
 
     // collapseseries=1: fold multi-part siblings (disc/vol/part/series) into
     // one representative card carrying the parts list, then paginate the
