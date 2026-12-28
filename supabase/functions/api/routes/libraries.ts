@@ -1,4 +1,5 @@
 import {
+  LIBRARY_SETTING_KEY_ALIASES,
   LibraryItemWithBooks,
   mapBookForMobile,
   mapLibraryForMobile,
@@ -141,6 +142,7 @@ const libraryUpdateRoute = {
             name: z.string().optional(),
             displayOrder: z.number().optional(),
             folders: z.array(z.record(z.unknown())).optional(),
+            settings: z.record(z.unknown()).optional(),
           }),
         },
       },
@@ -647,9 +649,11 @@ librariesRouter.openapi(libraryUpdateRoute, async (c) => {
   const LibraryUpdatePayload = z.object({
     name: z.string().optional(),
     displayOrder: z.number().optional(),
+    icon: z.string().optional(),
     folders: z.array(
       z.object({ fullPath: z.string().optional(), id: z.string().optional() }),
     ).optional(),
+    settings: z.record(z.unknown()).optional(),
   });
 
   const parsed = LibraryUpdatePayload.safeParse(rawBody);
@@ -665,6 +669,31 @@ librariesRouter.openapi(libraryUpdateRoute, async (c) => {
   if (body.name !== undefined) updates.name = body.name;
   if (body.displayOrder !== undefined) {
     updates.display_order = body.displayOrder;
+  }
+  if (body.icon !== undefined) updates.icon = body.icon;
+
+  // Persist library settings (the Settings tab sends the full camelCase
+  // object). Normalise known keys to the snake_case storage format, merge
+  // with what is already stored so a partial update never drops a key.
+  if (body.settings !== undefined) {
+    const { data: existingRow } = await supabase
+      .from("libraries")
+      .select("settings")
+      .eq("id", libraryId)
+      .maybeSingle();
+    const existing = (existingRow?.settings &&
+        typeof existingRow.settings === "object"
+      ? existingRow.settings
+      : {}) as Record<string, unknown>;
+    const incoming: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(body.settings)) {
+      if (value === undefined) continue;
+      incoming[LIBRARY_SETTING_KEY_ALIASES[key] ?? key] = value;
+    }
+    updates.settings = {
+      ...existing,
+      ...incoming,
+    } as Database["public"]["Tables"]["libraries"]["Update"]["settings"];
   }
   // etc
 

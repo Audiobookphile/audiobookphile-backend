@@ -204,7 +204,15 @@ export const LibrarySettingsSchema = z.object({
   skipMatchingMediaWithAsin: z.boolean().nullish(),
   skipMatchingMediaWithIsbn: z.boolean().nullish(),
   autoScanCronExpression: z.string().nullish(),
-});
+  audiobooksOnly: z.boolean().nullish(),
+  hideSingleBookSeries: z.boolean().nullish(),
+  onlyShowLaterBooksInContinueSeries: z.boolean().nullish(),
+  metadataPrecedence: z.array(z.string()).nullish(),
+  markAsFinishedTimeRemaining: z.number().nullish(),
+  markAsFinishedPercentComplete: z.number().nullish(),
+  podcastSearchRegion: z.string().nullish(),
+  epubsAllowScriptedContent: z.boolean().nullish(),
+}).passthrough();
 
 export const MobileLibrarySchema = z.object({
   id: z.string(),
